@@ -1,42 +1,31 @@
-import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  DollarSign,
-  TrendingUp,
-  AlertTriangle,
-  Package,
-  ShoppingCart,
-  Truck,
-  ArrowUpRight,
-  ShieldAlert,
-  Clock,
-  Calendar,
-  CheckCircle2,
   AlertOctagon,
-  Plus,
-  RefreshCw,
-  FileText,
+  AlertTriangle,
   BarChart3,
-  Layers,
-  Users,
-  Wallet,
-  CreditCard,
-  QrCode,
-  ArrowRight,
-  TrendingDown,
-  Percent,
   Boxes,
-  HelpCircle,
-  ExternalLink,
-  Wifi,
-  WifiOff
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Package,
+  Plus,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  ShoppingCart,
+  TrendingUp,
+  Truck,
+  Users,
+  Wallet
 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Badge } from '../components/common/Badge';
 import { apiClient } from '../services/api.client';
-import { useOfflineSync, OFFLINE_SYNC_EVENT } from '../services/offline/offlineSync.service';
+import { OFFLINE_SYNC_EVENT, useOfflineSync } from '../services/offline/offlineSync.service';
 import { formatLKR } from '../utils/currency';
 import { formatDate, formatDateTime } from '../utils/date';
-import { Badge } from '../components/common/Badge';
-import { Link } from 'react-router-dom';
 
 type PeriodType = 'today' | 'week' | 'month' | 'year' | 'all';
 type AlertTabType = 'low-stock' | 'expired' | 'near-expiry';
@@ -100,7 +89,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                Pharmacy Admin Dashboard
+                Yumi Pharmacy Dashboard
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Live retail operations, inventory intelligence, cash flow &amp; compliance alerts
@@ -125,11 +114,10 @@ export const DashboardPage: React.FC = () => {
               <button
                 key={btn.id}
                 onClick={() => setPeriod(btn.id)}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  period === btn.id
+                className={`px-3 py-1.5 rounded-lg transition-all ${period === btn.id
                     ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 font-bold shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                  }`}
               >
                 {btn.label}
               </button>
@@ -339,10 +327,10 @@ export const DashboardPage: React.FC = () => {
                 {period === 'today'
                   ? 'Daily Sales'
                   : period === 'week'
-                  ? 'Weekly Sales'
-                  : period === 'month'
-                  ? 'Monthly Sales'
-                  : `${period.toUpperCase()} Sales`}
+                    ? 'Weekly Sales'
+                    : period === 'month'
+                      ? 'Monthly Sales'
+                      : `${period.toUpperCase()} Sales`}
               </p>
               <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
                 <DollarSign className="w-5 h-5" />
@@ -581,15 +569,14 @@ export const DashboardPage: React.FC = () => {
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2 min-w-0">
                           <span
-                            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0 mt-0.5 ${
-                              index === 0
+                            className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0 mt-0.5 ${index === 0
                                 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300'
                                 : index === 1
-                                ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                                : index === 2
-                                ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/80 dark:text-orange-300'
-                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800/50'
-                            }`}
+                                  ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                  : index === 2
+                                    ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/80 dark:text-orange-300'
+                                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800/50'
+                              }`}
                           >
                             {index + 1}
                           </span>
@@ -652,11 +639,10 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
             <button
               onClick={() => setAlertTab('low-stock')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                alertTab === 'low-stock'
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${alertTab === 'low-stock'
                   ? 'bg-amber-500 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               <span>Low Stock</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
@@ -666,11 +652,10 @@ export const DashboardPage: React.FC = () => {
 
             <button
               onClick={() => setAlertTab('expired')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                alertTab === 'expired'
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${alertTab === 'expired'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               <span>Expired</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
@@ -680,11 +665,10 @@ export const DashboardPage: React.FC = () => {
 
             <button
               onClick={() => setAlertTab('near-expiry')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-                alertTab === 'near-expiry'
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${alertTab === 'near-expiry'
                   ? 'bg-orange-500 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               <span>Near Expiry</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
@@ -866,11 +850,10 @@ export const DashboardPage: React.FC = () => {
                       </td>
                       <td className="px-6 py-3.5 text-center font-bold">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] ${
-                            item.severity === 'CRITICAL'
+                          className={`px-2 py-0.5 rounded-full text-[10px] ${item.severity === 'CRITICAL'
                               ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
                               : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                          }`}
+                            }`}
                         >
                           {item.daysRemaining} days left
                         </span>
@@ -912,31 +895,28 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
             <button
               onClick={() => setActivityTab('sales')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                activityTab === 'sales'
+              className={`px-3 py-1.5 rounded-lg transition-all ${activityTab === 'sales'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               Recent Sales ({recentSales.length})
             </button>
             <button
               onClick={() => setActivityTab('purchases')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                activityTab === 'purchases'
+              className={`px-3 py-1.5 rounded-lg transition-all ${activityTab === 'purchases'
                   ? 'bg-sky-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               Recent Purchases ({recentPurchases.length})
             </button>
             <button
               onClick={() => setActivityTab('cashflow')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                activityTab === 'cashflow'
+              className={`px-3 py-1.5 rounded-lg transition-all ${activityTab === 'cashflow'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                }`}
             >
               Cash Flow Summary
             </button>
