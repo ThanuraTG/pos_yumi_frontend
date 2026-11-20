@@ -19,9 +19,18 @@ import {
 } from 'lucide-react';
 import { SRI_LANKA_DISTRICTS, SRI_LANKA_LOCATIONS } from '../utils/sriLankaLocations';
 import { apiClient } from '../services/api.client';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
 
 export const CustomerSelfRegisterPage: React.FC = () => {
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`;
+  const pharmacyAddress = settings.PHARMACY_ADDRESS || ENV.PHARMACY_ADDRESS;
+
+  React.useEffect(() => {
+    useSettingsStore.getState().loadSettings();
+  }, []);
+
   // Form State
   const [name, setName] = useState('');
   const [birthday, setBirthday] = useState('');
@@ -229,10 +238,10 @@ export const CustomerSelfRegisterPage: React.FC = () => {
             <Pill className="w-8 h-8" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`}
+            {pharmacyName}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            {ENV.APP_SUBTITLE} • {ENV.PHARMACY_ADDRESS}
+            {ENV.APP_SUBTITLE} • {pharmacyAddress}
           </p>
         </div>
 
@@ -260,7 +269,7 @@ export const CustomerSelfRegisterPage: React.FC = () => {
               <div className="flex justify-between items-start">
                 <div>
                   <span className="text-[10px] tracking-wider uppercase font-semibold text-emerald-200">
-                    {ENV.APP_NAME} Member ID
+                    {pharmacyName} Member ID
                   </span>
                   <h3 className="text-2xl font-mono font-bold tracking-wider mt-0.5">
                     {registeredCustomer.customerCode || 'CUS-0001'}
@@ -721,7 +730,7 @@ export const CustomerSelfRegisterPage: React.FC = () => {
 
         {/* Footer */}
         <div className="text-center text-xs text-slate-400 pt-2">
-          &copy; {new Date().getFullYear()} {ENV.PHARMACY_NAME || ENV.APP_NAME}. Secure Healthcare Registration.
+          &copy; {new Date().getFullYear()} {pharmacyName}. Secure Healthcare Registration.
         </div>
       </div>
     </div>

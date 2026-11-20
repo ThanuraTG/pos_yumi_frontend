@@ -4,6 +4,7 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { apiClient } from '../../services/api.client';
 import { useCashSessionStore } from '../../stores/useCashSessionStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { CashSession } from '../../types';
 
 export const AppLayout: React.FC = () => {
@@ -12,8 +13,10 @@ export const AppLayout: React.FC = () => {
   const isPosTerminal = location.pathname === '/pos';
   const { setActiveSession } = useCashSessionStore();
 
-  // Load active cash session status on mount
+  // Load pharmacy settings & active cash session status on mount
   useEffect(() => {
+    useSettingsStore.getState().loadSettings();
+
     apiClient
       .get<CashSession>('/cash-sessions/active')
       .then((data) => setActiveSession(data))

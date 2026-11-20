@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Settings,
@@ -33,10 +34,13 @@ import {
   Server,
   Zap,
   HardDriveDownload,
-  CheckSquare
+  CheckSquare,
+  QrCode,
+  ArrowRight
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
 import { useThemeStore } from '../stores/useThemeStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
@@ -208,6 +212,7 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     if (serverSettings) {
       setFormData((prev) => ({ ...prev, ...serverSettings }));
+      useSettingsStore.getState().updateSettings(serverSettings);
     }
   }, [serverSettings]);
 
@@ -221,6 +226,7 @@ export const SettingsPage: React.FC = () => {
     setIsSaving(true);
     try {
       await apiClient.patch('/settings', formData);
+      useSettingsStore.getState().updateSettings(formData);
       setSaveSuccess(true);
       queryClient.invalidateQueries({ queryKey: ['system-settings'] });
       toast.success('System settings saved successfully');
@@ -242,6 +248,7 @@ export const SettingsPage: React.FC = () => {
         }
       });
       await apiClient.patch('/settings', payload);
+      useSettingsStore.getState().updateSettings(payload);
       queryClient.invalidateQueries({ queryKey: ['system-settings'] });
       toast.success(`${sectionName} saved successfully!`);
     } catch (err: any) {
@@ -541,6 +548,31 @@ export const SettingsPage: React.FC = () => {
       {/* 2. INVOICING, BARCODE & PRINTER SETTINGS */}
       {activeTab === 'INVOICE_PRINT_BARCODE' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Quick banner for QR Code Generator */}
+          <div className="lg:col-span-2 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-transparent border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-emerald-500/20">
+                <QrCode className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Custom QR Code Generator & Counter Tent Cards</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">New</span>
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Generate high-resolution PNG & SVG QR codes for customer self-registration, WhatsApp chat, portal links, or any custom URL.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/admin/qr-generator"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all shrink-0"
+            >
+              <span>Open QR Generator</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
           {/* Invoicing & Barcodes */}
           <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">

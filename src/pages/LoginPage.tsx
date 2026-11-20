@@ -4,9 +4,17 @@ import { Pill, Lock, User, AlertCircle } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { apiClient } from '../services/api.client';
 import { useAuthStore } from '../stores/useAuthStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
 
 export const LoginPage: React.FC = () => {
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME;
+
+  React.useEffect(() => {
+    useSettingsStore.getState().loadSettings();
+  }, []);
+
   const [username, setUsername] = useState(ENV.ENABLE_DEMO_CREDENTIALS ? ENV.DEMO_ADMIN_USERNAME : '');
   const [password, setPassword] = useState(ENV.ENABLE_DEMO_CREDENTIALS ? ENV.DEMO_ADMIN_PASSWORD : '');
   const [isLoading, setIsLoading] = useState(false);
@@ -26,7 +34,7 @@ export const LoginPage: React.FC = () => {
         password
       });
 
-      setAuth(response.user, response.accessToken);
+      setAuth(response.user, response.accessToken, response.refreshToken);
       navigate('/pos');
     } catch (err: any) {
       setError(err.message || 'Login failed. Please verify credentials.');
@@ -43,7 +51,7 @@ export const LoginPage: React.FC = () => {
           <div className="inline-flex w-16 h-16 rounded-2xl bg-emerald-600 items-center justify-center text-white shadow-xl shadow-emerald-500/30 mb-3">
             <Pill className="w-8 h-8" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{ENV.APP_NAME} Login</h1>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{pharmacyName} Login</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {ENV.APP_SUBTITLE}
           </p>

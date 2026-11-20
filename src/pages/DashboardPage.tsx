@@ -146,6 +146,16 @@ export const DashboardPage: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin text-emerald-600' : ''}`} />
           </button>
 
+          {/* QR Generator Shortcut */}
+          <Link
+            to="/admin/qr-generator"
+            title="Generate QR codes for counter registration or links"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold shadow-xs transition-all"
+          >
+            <QrCode className="w-4 h-4 text-emerald-600" />
+            <span className="hidden sm:inline">QR Generator</span>
+          </Link>
+
           {/* Launch POS Shortcut */}
           <Link
             to="/pos"

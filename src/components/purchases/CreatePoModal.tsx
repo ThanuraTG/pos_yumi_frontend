@@ -3,10 +3,8 @@ import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { apiClient } from '../../services/api.client';
-import { formatLKR } from '../../utils/currency';
-import { Plus, Trash2, FileCheck, Calendar, Info } from 'lucide-react';
+import { Plus, Trash2, FileCheck } from 'lucide-react';
 import { toast } from '../../stores/useToastStore';
-import { ENV } from '../../config/env';
 
 interface CreatePoModalProps {
   isOpen: boolean;
@@ -20,7 +18,6 @@ interface PoItemRow {
   id: string;
   medicineId: string;
   orderedQuantity: string;
-  unitCost: string;
   notes: string;
 }
 
@@ -41,7 +38,6 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
       id: '1',
       medicineId: '',
       orderedQuantity: '100',
-      unitCost: '',
       notes: ''
     }
   ]);
@@ -53,7 +49,6 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
         id: Date.now().toString(),
         medicineId: '',
         orderedQuantity: '100',
-        unitCost: '',
         notes: ''
       }
     ]);
@@ -68,33 +63,17 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
     setItems((prev) =>
       prev.map((i) => {
         if (i.id !== id) return i;
-        const updated = { ...i, [field]: value };
-        if (field === 'medicineId') {
-          const med = medicines.find((m) => m.id?.toString() === value);
-          if (med && med.purchasePrice) {
-            updated.unitCost = med.purchasePrice.toString();
-          }
-        }
-        return updated;
+        return { ...i, [field]: value };
       })
     );
   };
 
   const selectedSupplier = suppliers.find((s) => s.id?.toString() === supplierId);
 
-  // Calculations
-  const calculatedItems = items.map((item) => {
-    const qty = parseFloat(item.orderedQuantity) || 0;
-    const cost = parseFloat(item.unitCost) || 0;
-    return {
-      ...item,
-      qty,
-      cost,
-      lineTotal: qty * cost
-    };
-  });
-
-  const totalPoAmount = calculatedItems.reduce((acc, curr) => acc + curr.lineTotal, 0);
+  const totalOrderedQty = items.reduce(
+    (acc, curr) => acc + (parseFloat(curr.orderedQuantity) || 0),
+    0
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,24 +82,37 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
       return;
     }
 
-    const validItems = items.filter((i) => i.medicineId && parseFloat(i.orderedQuantity) > 0);
+    const validItems = items.filter((i) => {
+      const q = parseFloat(i.orderedQuantity);
+      return Boolean(i.medicineId) && !isNaN(q) && q > 0;
+    });
+
     if (validItems.length === 0) {
-      toast.warning('Please add at least one medicine with valid quantity to the Purchase Order');
+      toast.warning('Please add at least one medicine with a valid quantity to the Purchase Order');
       return;
     }
 
     setIsSubmitting(true);
     try {
+      const itemsPayload = validItems.map((i) => {
+        const parsedQty = parseFloat(i.orderedQuantity);
+        const safeQty = isNaN(parsedQty) || parsedQty <= 0 ? 1 : parsedQty;
+
+        return {
+          medicineId: String(i.medicineId),
+          orderedQuantity: safeQty,
+          quantity: safeQty,
+          estimatedUnitCost: 0,
+          unitCost: 0,
+          notes: i.notes?.trim() || undefined
+        };
+      });
+
       await apiClient.post('/purchases/orders', {
-        supplierId,
+        supplierId: String(supplierId),
         expectedDeliveryDate: expectedDeliveryDate || undefined,
-        notes: notes || undefined,
-        items: validItems.map((i) => ({
-          medicineId: i.medicineId,
-          orderedQuantity: parseFloat(i.orderedQuantity) || 0,
-          unitCost: parseFloat(i.unitCost) || 0,
-          notes: i.notes || undefined
-        }))
+        notes: notes?.trim() || undefined,
+        items: itemsPayload
       });
 
       toast.success('Purchase Order created successfully!');
@@ -135,7 +127,6 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
           id: '1',
           medicineId: '',
           orderedQuantity: '100',
-          unitCost: '',
           notes: ''
         }
       ]);
@@ -164,15 +155,13 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
               <option value="">-- Choose Supplier --</option>
               {suppliers.map((s: any) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.phone || 'No phone'}) - Balance: {formatLKR(s.currentBalance || 0)}
+                  {s.name} ({s.phone || 'No phone'})
                 </option>
               ))}
             </select>
             {selectedSupplier && (
               <div className="mt-1.5 flex items-center gap-3 text-[11px] text-slate-500">
                 <span>Terms: {selectedSupplier.paymentTerms || 'Standard'}</span>
-                <span>•</span>
-                <span>Credit Limit: {formatLKR(selectedSupplier.creditLimit || 0)}</span>
               </div>
             )}
           </div>
@@ -210,84 +199,61 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-500 font-semibold uppercase tracking-wider sticky top-0 z-10">
                 <tr>
-                  <th className="px-3 py-2.5 w-[35%]">Medicine *</th>
-                  <th className="px-3 py-2.5 w-[20%] text-right">Ordered Qty *</th>
-                  <th className="px-3 py-2.5 w-[20%] text-right">Est. Unit Cost ({ENV.DEFAULT_CURRENCY}) *</th>
-                  <th className="px-3 py-2.5 w-[20%] text-right">Line Total ({ENV.DEFAULT_CURRENCY})</th>
-                  <th className="px-3 py-2.5 w-[5%] text-center"></th>
+                  <th className="px-4 py-2.5">Medicine *</th>
+                  <th className="px-4 py-2.5 w-44 text-right">Ordered Qty *</th>
+                  <th className="px-3 py-2.5 w-12 text-center"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {items.map((row, index) => {
-                  const lineTotal =
-                    (parseFloat(row.orderedQuantity) || 0) * (parseFloat(row.unitCost) || 0);
+                {items.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                    <td className="px-4 py-2.5">
+                      <select
+                        required
+                        value={row.medicineId}
+                        onChange={(e) => handleItemChange(row.id, 'medicineId', e.target.value)}
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 font-medium"
+                      >
+                        <option value="">-- Select Medicine --</option>
+                        {medicines.map((m: any) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name || m.brandName} {m.brandName && m.name && m.brandName !== m.name ? `(${m.brandName})` : ''} {m.strength ? `- ${m.strength}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Optional item note / pack instructions"
+                        value={row.notes}
+                        onChange={(e) => handleItemChange(row.id, 'notes', e.target.value)}
+                        className="mt-1 w-full px-2 py-0.5 bg-transparent border-0 text-[11px] text-slate-400 placeholder-slate-400 focus:ring-0 focus:border-b focus:border-emerald-500"
+                      />
+                    </td>
 
-                  return (
-                    <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                      <td className="px-3 py-2">
-                        <select
-                          required
-                          value={row.medicineId}
-                          onChange={(e) => handleItemChange(row.id, 'medicineId', e.target.value)}
-                          className="w-full px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500"
-                        >
-                          <option value="">-- Select Medicine --</option>
-                          {medicines.map((m: any) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} {m.brandName ? `(${m.brandName})` : ''} - {m.strength || ''}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          placeholder="Optional item note / pack instructions"
-                          value={row.notes}
-                          onChange={(e) => handleItemChange(row.id, 'notes', e.target.value)}
-                          className="mt-1 w-full px-2 py-0.5 bg-transparent border-0 text-[10px] text-slate-400 placeholder-slate-400 focus:ring-0 focus:border-b focus:border-emerald-500"
-                        />
-                      </td>
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        value={row.orderedQuantity}
+                        onChange={(e) => handleItemChange(row.id, 'orderedQuantity', e.target.value)}
+                        className="w-full px-3 py-2 text-right font-mono font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </td>
 
-                      <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          value={row.orderedQuantity}
-                          onChange={(e) => handleItemChange(row.id, 'orderedQuantity', e.target.value)}
-                          className="w-full px-2 py-1.5 text-right font-mono font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </td>
-
-                      <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          step="0.01"
-                          required
-                          value={row.unitCost}
-                          onChange={(e) => handleItemChange(row.id, 'unitCost', e.target.value)}
-                          placeholder="0.00"
-                          className="w-full px-2 py-1.5 text-right font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500"
-                        />
-                      </td>
-
-                      <td className="px-3 py-2 text-right font-mono font-bold text-slate-800 dark:text-slate-200">
-                        {formatLKR(lineTotal)}
-                      </td>
-
-                      <td className="px-3 py-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItemRow(row.id)}
-                          disabled={items.length <= 1}
-                          className="p-1 text-slate-400 hover:text-rose-500 disabled:opacity-30 disabled:hover:text-slate-400 transition-colors"
-                          title="Remove item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                    <td className="px-3 py-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItemRow(row.id)}
+                        disabled={items.length <= 1}
+                        className="p-1.5 text-slate-400 hover:text-rose-500 disabled:opacity-30 disabled:hover:text-slate-400 transition-colors rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        title="Remove item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -316,13 +282,7 @@ export const CreatePoModal: React.FC<CreatePoModalProps> = ({
             <div className="flex justify-between items-center text-xs">
               <span className="text-slate-500">Total Ordered Quantity:</span>
               <span className="font-bold text-slate-800 dark:text-slate-200">
-                {items.reduce((acc, curr) => acc + (parseFloat(curr.orderedQuantity) || 0), 0)} Units
-              </span>
-            </div>
-            <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Estimated PO Value:</span>
-              <span className="text-base font-extrabold text-emerald-600 font-mono">
-                {formatLKR(totalPoAmount)}
+                {totalOrderedQty} Units
               </span>
             </div>
           </div>

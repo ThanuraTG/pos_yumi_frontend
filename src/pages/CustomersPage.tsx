@@ -36,8 +36,9 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
 import { formatLKR } from '../utils/currency';
-import { formatDateTime, formatDate } from '../utils/date';
+import { formatDateTime, formatDate, calculateAge } from '../utils/date';
 import { toast } from '../stores/useToastStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
@@ -85,6 +86,8 @@ export const CustomersPage: React.FC = () => {
   const [editAddress, setEditAddress] = useState('');
   const [editDistrict, setEditDistrict] = useState('');
   const [editCity, setEditCity] = useState('');
+  const [editGender, setEditGender] = useState('');
+  const [editBirthday, setEditBirthday] = useState('');
   const [editStatus, setEditStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [editFamName, setEditFamName] = useState('');
   const [editFamPhone, setEditFamPhone] = useState('');
@@ -107,9 +110,11 @@ export const CustomersPage: React.FC = () => {
   const [isDispatching, setIsDispatching] = useState(false);
 
   // Dynamic Public Registration URL
-  const publicRegistrationUrl = useMemo(() => {
-    return ENV.PUBLIC_CUSTOMER_REGISTER_URL;
+  const defaultRegistrationUrl = useMemo(() => {
+    return ENV.PUBLIC_CUSTOMER_REGISTER_URL || (typeof window !== 'undefined' ? `${window.location.origin}/customer/register` : 'http://localhost:5173/customer/register');
   }, []);
+  const [publicRegistrationUrl, setPublicRegistrationUrl] = useState<string>(defaultRegistrationUrl);
+  const [isEditingUrl, setIsEditingUrl] = useState<boolean>(false);
 
   // 1. Load Customers
   const { data: customers = [], isLoading, refetch: refetchCustomers } = useQuery({
@@ -178,6 +183,8 @@ export const CustomersPage: React.FC = () => {
     setEditAddress(customer.address || '');
     setEditDistrict(customer.district || '');
     setEditCity(customer.city || '');
+    setEditGender(customer.gender || '');
+    setEditBirthday(customer.birthday ? new Date(customer.birthday).toISOString().slice(0, 10) : '');
     setEditStatus(customer.status || 'ACTIVE');
     setEditFamName(customer.familyMemberName || '');
     setEditFamPhone(customer.familyMemberPhone || '');
@@ -195,6 +202,8 @@ export const CustomersPage: React.FC = () => {
         address: editAddress.trim() || undefined,
         district: editDistrict || undefined,
         city: editCity || undefined,
+        gender: editGender || undefined,
+        birthday: editBirthday || undefined,
         status: editStatus,
         familyMemberName: editFamName.trim() || undefined,
         familyMemberPhone: editFamPhone.trim() || undefined
@@ -250,8 +259,12 @@ export const CustomersPage: React.FC = () => {
       toast.warning('QR code is still rendering. Please try again.');
       return;
     }
+    const pharmacyPrefix = (useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '-')
+      .replace(/-+/g, '-');
     const link = document.createElement('a');
-    link.download = `${ENV.APP_NAME.toLowerCase()}-customer-registration-qr.png`;
+    link.download = `${pharmacyPrefix}-customer-registration-qr.png`;
     link.href = qrCanvasInstance.toDataURL('image/png');
     link.click();
     toast.success('QR Code downloaded as PNG');
@@ -302,10 +315,14 @@ export const CustomersPage: React.FC = () => {
       'data:text/csv;charset=utf-8,' +
       [headers.join(','), ...rows.map((r: any) => r.join(','))].join('\n');
 
+    const pharmacyPrefix = (useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '-')
+      .replace(/-+/g, '-');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `${ENV.APP_NAME.toLowerCase()}-customers-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `${pharmacyPrefix}-customers-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -548,15 +565,64 @@ export const CustomersPage: React.FC = () => {
             </div>
 
             {/* QR Code Container */}
-            <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-inner">
+            <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-inner flex flex-col items-center">
               <QrCode
                 value={publicRegistrationUrl}
                 size={220}
                 onCanvasReady={(c) => setQrCanvasInstance(c)}
               />
-              <p className="text-[11px] font-mono text-slate-500 font-semibold mt-2 truncate max-w-[220px]">
-                {publicRegistrationUrl}
-              </p>
+
+              {isEditingUrl ? (
+                <div className="mt-3 w-full max-w-[240px] space-y-1.5">
+                  <input
+                    type="text"
+                    value={publicRegistrationUrl}
+                    onChange={(e) => setPublicRegistrationUrl(e.target.value)}
+                    placeholder="http://localhost:5173/customer/register"
+                    className="w-full px-2 py-1 text-[11px] font-mono border rounded-lg dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
+                  />
+                  <div className="flex justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublicRegistrationUrl(defaultRegistrationUrl);
+                        setIsEditingUrl(false);
+                      }}
+                      className="text-[10px] text-slate-400 hover:text-slate-600 px-1.5 py-0.5"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingUrl(false)}
+                      className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 px-1.5 py-0.5"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center gap-1.5 mt-2 max-w-[240px]">
+                  <a
+                    href={publicRegistrationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-mono text-slate-600 dark:text-slate-300 font-semibold hover:text-emerald-600 dark:hover:text-emerald-400 truncate flex items-center gap-1 transition-colors"
+                    title="Click to open registration form in browser"
+                  >
+                    <span className="truncate">{publicRegistrationUrl}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingUrl(true)}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
+                    title="Customize Registration URL"
+                  >
+                    <Edit className="w-3 h-3 shrink-0" />
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -1034,9 +1100,43 @@ export const CustomersPage: React.FC = () => {
                 </p>
               </div>
               <div>
-                <span className="text-slate-400 text-[10px]">Gender & Birthday</span>
+                <span className="text-slate-400 text-[10px]">Gender</span>
                 <p className="font-semibold text-slate-800 dark:text-slate-200">
-                  {viewCustomer.gender || 'Not specified'} {viewCustomer.birthday ? `(${formatDate(viewCustomer.birthday)})` : ''}
+                  {viewCustomer.gender || 'Not specified'}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400 text-[10px]">Birthday (Date of Birth)</span>
+                <p className="font-semibold text-slate-800 dark:text-slate-200">
+                  {viewCustomer.birthday ? formatDate(viewCustomer.birthday) : '-'}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400 text-[10px]">Age</span>
+                <p className="font-semibold text-slate-800 dark:text-slate-200">
+                  {(() => {
+                    const computedAge = calculateAge(viewCustomer.birthday);
+                    if (computedAge !== null) {
+                      return (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono text-sm">
+                            {computedAge} Years
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                            {computedAge >= 18 ? 'Adult' : 'Child'}
+                          </span>
+                        </span>
+                      );
+                    }
+                    if (viewCustomer.patients?.[0]?.age) {
+                      return (
+                        <span className="font-bold text-slate-700 dark:text-slate-300">
+                          {viewCustomer.patients[0].age} Years
+                        </span>
+                      );
+                    }
+                    return '-';
+                  })()}
                 </p>
               </div>
               <div className="col-span-2">
@@ -1128,6 +1228,40 @@ export const CustomersPage: React.FC = () => {
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="INACTIVE">INACTIVE</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Gender</label>
+                <select
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+                >
+                  <option value="">-- Select Gender --</option>
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                  <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
+                </select>
+              </div>
+
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-xs font-semibold">Birthday</label>
+                  {editBirthday && (
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                      Age: {calculateAge(editBirthday)} Yrs
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={editBirthday}
+                  onChange={(e) => setEditBirthday(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
               </div>
             </div>
 
@@ -1226,7 +1360,9 @@ export const CustomersPage: React.FC = () => {
                 <div className="inline-flex p-2 rounded-xl bg-emerald-600 text-white mb-1">
                   <Pill className="w-6 h-6" />
                 </div>
-                <h2 className="text-xl font-black uppercase tracking-tight">{ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`}</h2>
+                <h2 className="text-xl font-black uppercase tracking-tight">
+                  {useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`}
+                </h2>
                 <p className="text-xs font-semibold text-emerald-700">Official Pharmacy Customer Registration</p>
               </div>
 

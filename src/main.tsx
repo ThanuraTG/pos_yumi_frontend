@@ -4,6 +4,18 @@ import App from './App';
 import './index.css';
 import { initGlobalAlertOverride } from './stores/useToastStore';
 
+// Suppress harmless React DevTools development notification in console (chunk-WERSD76P.js:21551)
+const origConsoleInfo = console.info;
+console.info = (...args: any[]) => {
+  if (
+    typeof args[0] === 'string' &&
+    args[0].includes('Download the React DevTools')
+  ) {
+    return;
+  }
+  origConsoleInfo.apply(console, args);
+};
+
 // Initialize global alert replacement for beautiful UI popups
 initGlobalAlertOverride();
 

@@ -41,6 +41,7 @@ import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { toast } from '../stores/useToastStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
 
 type ReportTab =
@@ -431,10 +432,13 @@ export const ReportsPage: React.FC = () => {
       [headers.join(','), ...rows.map((e) => e.map((val) => `"${String(val ?? '').replace(/"/g, '""')}"`).join(','))].join(
         '\n'
       );
+    const pharmacyPrefix = (useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME)
+      .replace(/[^a-zA-Z0-9]/g, '_')
+      .replace(/_+/g, '_');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `${filename}_${todayStr}.csv`);
+    link.setAttribute('download', `${pharmacyPrefix}_${filename}_${todayStr}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

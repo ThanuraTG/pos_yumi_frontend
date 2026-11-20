@@ -1,6 +1,7 @@
 import { FileText, Printer, Receipt, Zap } from 'lucide-react';
 import React, { useState } from 'react';
 import { ENV } from '../../config/env';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { formatLKR } from '../../utils/currency';
 import { formatDate, formatDateTime } from '../../utils/date';
 import { Button } from '../common/Button';
@@ -17,12 +18,30 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
   onClose,
   invoice
 }) => {
+  const { settings } = useSettingsStore();
+
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME;
+  const pharmacyAddress = settings.PHARMACY_ADDRESS || ENV.PHARMACY_ADDRESS;
+  const pharmacyPhone = settings.PHARMACY_PHONE || ENV.PHARMACY_PHONE;
+  const pharmacyEmail = settings.PHARMACY_EMAIL || ENV.PHARMACY_EMAIL;
+  const pharmacySlmc = settings.PHARMACY_SLMC_NO || settings.PHARMACY_SLMC_REG || ENV.PHARMACY_SLMC_REG;
+  const pharmacyTaxNo = settings.TAX_IDENTIFICATION_NO || settings.PHARMACY_TAX_NO || ENV.PHARMACY_TAX_NO;
+  const receiptFooterNote = settings.RECEIPT_FOOTER_NOTE || 'Thank you for your visit. Get well soon! Medicines once sold are non-returnable unless recalled.';
+
   const [formatMode, setFormatMode] = useState<'80mm' | '58mm' | 'A4'>(
-    (ENV.DEFAULT_RECEIPT_WIDTH as '80mm' | '58mm' | 'A4') || '80mm'
+    ((settings.RECEIPT_PRINTER_WIDTH || ENV.DEFAULT_RECEIPT_WIDTH) as '80mm' | '58mm' | 'A4') || '80mm'
   );
   const [drawerKicked, setDrawerKicked] = useState(false);
 
   if (!invoice) return null;
+
+  const tenderedAmount = Number(invoice.amountPaid ?? invoice.grandTotal ?? 0);
+  const netTotal = Number(invoice.grandTotal ?? 0);
+  const calculatedChange = Math.max(0, tenderedAmount - netTotal);
+  const changeReturned =
+    invoice.changeAmount !== undefined && Number(invoice.changeAmount) > 0
+      ? Number(invoice.changeAmount)
+      : calculatedChange;
 
   const handlePrint = () => {
     window.print();
@@ -113,11 +132,11 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
                   *** DUPLICATE REPRINT #{invoice.reprintCount} ***
                 </div>
               )}
-              <h4 className="font-extrabold text-sm uppercase leading-tight">{ENV.PHARMACY_NAME}</h4>
-              <p className="text-[10px]">{ENV.PHARMACY_ADDRESS}</p>
-              <p className="text-[10px]">Tel: {ENV.PHARMACY_PHONE}</p>
-              <p className="text-[10px]">Email: {ENV.PHARMACY_EMAIL}</p>
-              <p className="text-[9px]">SLMC: {ENV.PHARMACY_SLMC_REG} | VAT/TIN: {ENV.PHARMACY_TAX_NO}</p>
+              <h4 className="font-extrabold text-sm uppercase leading-tight">{pharmacyName}</h4>
+              <p className="text-[10px]">{pharmacyAddress}</p>
+              <p className="text-[10px]">Tel: {pharmacyPhone}</p>
+              <p className="text-[10px]">Email: {pharmacyEmail}</p>
+              <p className="text-[9px]">SLMC: {pharmacySlmc} | VAT/TIN: {pharmacyTaxNo}</p>
             </div>
 
             <div className="border-t border-dashed border-slate-300 my-2"></div>
@@ -188,11 +207,11 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
               </div>
               <div className="flex justify-between pt-1 text-[10px]">
                 <span>Tendered:</span>
-                <span>{formatLKR(invoice.amountPaid)}</span>
+                <span>{formatLKR(tenderedAmount)}</span>
               </div>
               <div className="flex justify-between text-[10px] font-bold">
                 <span>Change Returned:</span>
-                <span>{formatLKR(invoice.changeAmount)}</span>
+                <span>{formatLKR(changeReturned)}</span>
               </div>
             </div>
 
@@ -201,12 +220,21 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
             {/* Payment Method Details */}
             {invoice.payments && invoice.payments.length > 0 && (
               <div className="text-[10px] text-slate-600 space-y-0.5">
-                {invoice.payments.map((p: any, idx: number) => (
-                  <div key={idx} className="flex justify-between">
-                    <span>Payment: {p.paymentMethod}</span>
-                    <span>{formatLKR(p.amount)}</span>
-                  </div>
-                ))}
+                {invoice.payments.map((p: any, idx: number) => {
+                  const paymentLabel =
+                    p.paymentMethod === 'CREDIT_CARD'
+                      ? `CARD${p.referenceCode ? ` (${p.referenceCode})` : ''}`
+                      : p.referenceCode
+                      ? `${p.paymentMethod} (${p.referenceCode})`
+                      : p.paymentMethod;
+
+                  return (
+                    <div key={idx} className="flex justify-between">
+                      <span>Payment: {paymentLabel}</span>
+                      <span>{formatLKR(p.amount)}</span>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -239,12 +267,12 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
             <div className="flex justify-between items-start border-b pb-4 border-slate-200">
               <div>
                 <h2 className="text-2xl font-black text-emerald-800 uppercase tracking-tight">
-                  {ENV.PHARMACY_NAME}
+                  {pharmacyName}
                 </h2>
-                <p className="text-xs text-slate-600 mt-1">{ENV.PHARMACY_ADDRESS}</p>
-                <p className="text-xs text-slate-600">Hotline: {ENV.PHARMACY_PHONE} | Email: {ENV.PHARMACY_DISPENSARY_EMAIL || ENV.PHARMACY_EMAIL}</p>
+                <p className="text-xs text-slate-600 mt-1">{pharmacyAddress}</p>
+                <p className="text-xs text-slate-600">Hotline: {pharmacyPhone} | Email: {pharmacyEmail}</p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  SLMC Reg: <strong>{ENV.PHARMACY_SLMC_REG}</strong> | VAT / TIN: <strong>{ENV.PHARMACY_TAX_NO}</strong>
+                  SLMC Reg: <strong>{pharmacySlmc}</strong> | VAT / TIN: <strong>{pharmacyTaxNo}</strong>
                 </p>
               </div>
               <div className="text-right">
@@ -343,14 +371,14 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
                   <span>NET TOTAL:</span>
                   <span>{formatLKR(invoice.grandTotal)}</span>
                 </div>
-                <div className="flex justify-between text-slate-500 font-mono text-[11px]">
+                 <div className="flex justify-between text-slate-500 font-mono text-[11px]">
                   <span>Amount Tendered:</span>
-                  <span>{formatLKR(invoice.amountPaid)}</span>
+                  <span>{formatLKR(tenderedAmount)}</span>
                 </div>
-                {Number(invoice.changeAmount) > 0 && (
-                  <div className="flex justify-between text-slate-500 font-mono text-[11px]">
+                {changeReturned > 0 && (
+                  <div className="flex justify-between text-slate-700 dark:text-slate-300 font-mono text-[11px] font-bold">
                     <span>Change Returned:</span>
-                    <span>{formatLKR(invoice.changeAmount)}</span>
+                    <span>{formatLKR(changeReturned)}</span>
                   </div>
                 )}
               </div>

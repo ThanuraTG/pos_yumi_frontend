@@ -1,21 +1,38 @@
-import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Receipt, Search, Printer, RotateCcw, Eye, Calendar, DollarSign, Ban, Clock, RefreshCw, Wifi, WifiOff } from 'lucide-react';
-import { apiClient } from '../services/api.client';
-import { formatLKR } from '../utils/currency';
-import { formatDateTime } from '../utils/date';
-import { useOfflineSync, OFFLINE_SYNC_EVENT } from '../services/offline/offlineSync.service';
+import {
+  Ban,
+  Calendar,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Eye,
+  Landmark,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Wallet
+} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
-import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { ThermalReceiptPreview } from '../components/pos/ThermalReceiptPreview';
-import { toast } from '../stores/useToastStore';
 import { ENV } from '../config/env';
+import { apiClient } from '../services/api.client';
+import { OFFLINE_SYNC_EVENT, useOfflineSync } from '../services/offline/offlineSync.service';
+import { useCashSessionStore } from '../stores/useCashSessionStore';
+import { toast } from '../stores/useToastStore';
+import { formatLKR } from '../utils/currency';
+import { formatDate, formatDateTime } from '../utils/date';
 
 export const InvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
+  const [filterMode, setFilterMode] = useState<'today' | 'all' | 'session' | 'custom'>('today');
+  const [selectedDate, setSelectedDate] = useState<string>('');
   const [previewInvoice, setPreviewInvoice] = useState<any>(null);
+  const [viewInvoice, setViewInvoice] = useState<any>(null);
   const [returnInvoice, setReturnInvoice] = useState<any>(null);
   const [selectedReturnItemId, setSelectedReturnItemId] = useState<string>('');
   const [returnQuantity, setReturnQuantity] = useState<string>('1');
@@ -25,12 +42,24 @@ export const InvoicesPage: React.FC = () => {
   const [managerPin, setManagerPin] = useState('');
 
   const { isOnline, pendingCount, isSyncing, syncNow } = useOfflineSync();
+  const { activeSession } = useCashSessionStore();
 
   const { data: invoicesData, isLoading, refetch } = useQuery({
-    queryKey: ['invoices-list', search],
+    queryKey: ['invoices-list', search, filterMode, selectedDate, activeSession?.id],
     queryFn: async () => {
-      const url = search ? `/sales/invoices?search=${encodeURIComponent(search)}` : '/sales/invoices';
-      return await apiClient.get(url);
+      const params = new URLSearchParams();
+      if (search) params.append('search', search);
+      params.append('limit', '100');
+
+      if (filterMode === 'today') {
+        params.append('date', 'today');
+      } else if (filterMode === 'session' && activeSession?.id) {
+        params.append('cashSessionId', String(activeSession.id));
+      } else if (filterMode === 'custom' && selectedDate) {
+        params.append('date', selectedDate);
+      }
+
+      return await apiClient.get(`/sales/invoices?${params.toString()}`);
     }
   });
 
@@ -44,6 +73,43 @@ export const InvoicesPage: React.FC = () => {
   }, [refetch]);
 
   const invoices = invoicesData?.items || invoicesData || [];
+
+  // Fallback client-side calculation for summary if not supplied by backend
+  const computeClientSummary = (list: any[]) => {
+    let totalSales = 0;
+    let cashSales = 0;
+    let creditSales = 0;
+    let bankSales = 0;
+    let activeInvoices = 0;
+
+    for (const inv of list) {
+      if (inv.status === 'VOIDED') continue;
+      activeInvoices++;
+      totalSales += Number(inv.grandTotal || 0);
+
+      if (inv.payments && inv.payments.length > 0) {
+        for (const p of inv.payments) {
+          const amt = Number(p.amount || 0);
+          if (p.paymentMethod === 'CASH') cashSales += amt;
+          else if (p.paymentMethod === 'CREDIT_CARD' || p.paymentMethod === 'DEBIT_CARD') creditSales += amt;
+          else if (p.paymentMethod === 'BANK_TRANSFER' || p.paymentMethod === 'LANKAPAY_QR') bankSales += amt;
+          else cashSales += amt;
+        }
+      } else {
+        cashSales += Number(inv.grandTotal || 0);
+      }
+    }
+    return {
+      totalSales,
+      cashSales,
+      creditSales,
+      bankSales,
+      totalInvoices: list.length,
+      activeInvoices
+    };
+  };
+
+  const summary = invoicesData?.summary || computeClientSummary(invoices);
 
   const handlePrintReprint = async (invoice: any) => {
     try {
@@ -180,16 +246,154 @@ export const InvoicesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Search Bar */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+      {/* Financial Summary Cards: Cash / Credit / Bank breakdown */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Total Sales */}
+        <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+              Total Sales ({filterMode === 'today' ? 'Today' : filterMode === 'session' ? 'Shift' : filterMode === 'custom' ? 'Selected Date' : 'All Time'})
+            </span>
+            <h3 className="text-xl font-bold font-mono text-slate-900 dark:text-white">
+              {formatLKR(summary.totalSales)}
+            </h3>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">
+              {summary.activeInvoices ?? invoices.length} completed bill(s)
+            </span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+            <DollarSign className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Cash Category */}
+        <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">
+              Cash
+            </span>
+            <h3 className="text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400">
+              {formatLKR(summary.cashSales)}
+            </h3>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">
+              Physical Cash in Drawer
+            </span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <Wallet className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Credit / Card Category */}
+        <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-blue-200 dark:border-blue-800/60 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider block mb-1">
+              Credit / Card
+            </span>
+            <h3 className="text-xl font-bold font-mono text-blue-700 dark:text-blue-400">
+              {formatLKR(summary.creditSales)}
+            </h3>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">
+              Credit & Debit Cards
+            </span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <CreditCard className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Bank / QR Category */}
+        <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-purple-200 dark:border-purple-800/60 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wider block mb-1">
+              Bank / QR
+            </span>
+            <h3 className="text-xl font-bold font-mono text-purple-700 dark:text-purple-400">
+              {formatLKR(summary.bankSales)}
+            </h3>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">
+              Bank Transfer & LankaPay QR
+            </span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+            <Landmark className="w-6 h-6" />
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Tabs & Search Bar */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        {/* Daily / Session Filter Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
+          <button
+            type="button"
+            onClick={() => {
+              setFilterMode('today');
+              setSelectedDate('');
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${filterMode === 'today'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>Today (Daily View)</span>
+          </button>
+
+          {activeSession && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMode('session');
+                setSelectedDate('');
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${filterMode === 'session'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>Active Shift Register</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterMode('all');
+              setSelectedDate('');
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${filterMode === 'all'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+          >
+            <span>All Invoices</span>
+          </button>
+        </div>
+
+        {/* Search & Custom Date Picker */}
+        <div className="flex items-center gap-2 flex-1 md:max-w-md">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search invoice #, customer name, phone..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
           <input
-            type="text"
-            placeholder="Search by invoice number (e.g. INV-2026...), customer name, phone..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            type="date"
+            value={selectedDate}
+            onChange={(e) => {
+              setSelectedDate(e.target.value);
+              if (e.target.value) setFilterMode('custom');
+            }}
+            className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            title="Filter by specific date"
           />
         </div>
       </div>
@@ -204,6 +408,7 @@ export const InvoicesPage: React.FC = () => {
                 <th className="px-6 py-3.5">Date & Time</th>
                 <th className="px-6 py-3.5">Customer</th>
                 <th className="px-6 py-3.5">Cashier</th>
+                <th className="px-6 py-3.5">Payment</th>
                 <th className="px-6 py-3.5 text-right">Grand Total ({ENV.DEFAULT_CURRENCY})</th>
                 <th className="px-6 py-3.5 text-center">Status</th>
                 <th className="px-6 py-3.5 text-center">Reprints</th>
@@ -213,22 +418,26 @@ export const InvoicesPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-slate-400">
+                  <td colSpan={9} className="px-6 py-10 text-center text-slate-400">
                     Loading invoices...
                   </td>
                 </tr>
               ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-slate-400">
-                    No sales invoices found.
+                  <td colSpan={9} className="px-6 py-10 text-center text-slate-400">
+                    No sales invoices found for this selection.
                   </td>
                 </tr>
               ) : (
                 invoices.map((inv: any) => (
-                  <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                  <tr
+                    key={inv.id}
+                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+                    onClick={() => setViewInvoice(inv)}
+                  >
                     <td className="px-6 py-4 font-mono font-bold text-slate-900 dark:text-white">
                       <div className="flex flex-col gap-1 items-start">
-                        <span>{inv.invoiceNumber}</span>
+                        <span className="hover:text-emerald-600 transition-colors">{inv.invoiceNumber}</span>
                         {(inv.invoiceNumber?.startsWith('OFFLINE-') || inv.isOfflineSync) && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                             Offline Synced
@@ -248,6 +457,37 @@ export const InvoicesPage: React.FC = () => {
                     <td className="px-6 py-4 text-slate-700 dark:text-slate-300">
                       {inv.cashier?.fullName || 'Cashier'}
                     </td>
+                    <td className="px-6 py-4">
+                      {inv.payments && inv.payments.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {inv.payments.map((p: any, idx: number) => {
+                            const method = p.paymentMethod;
+                            const isCash = method === 'CASH';
+                            const isCard = method === 'CREDIT_CARD' || method === 'DEBIT_CARD';
+                            const isBank = method === 'BANK_TRANSFER' || method === 'LANKAPAY_QR';
+                            return (
+                              <span
+                                key={idx}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border ${isCash
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                    : isCard
+                                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                      : isBank
+                                        ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border-purple-200 dark:border-purple-800'
+                                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                                  }`}
+                              >
+                                {isCash ? 'CASH' : isCard ? 'CARD' : isBank ? 'BANK/QR' : method}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          CASH
+                        </span>
+                      )}
+                    </td>
                     <td className="px-6 py-4 text-right font-mono font-bold text-slate-900 dark:text-white text-sm">
                       {formatLKR(inv.grandTotal)}
                     </td>
@@ -257,8 +497,8 @@ export const InvoicesPage: React.FC = () => {
                           inv.status === 'COMPLETED'
                             ? 'success'
                             : inv.status === 'VOIDED'
-                            ? 'danger'
-                            : 'warning'
+                              ? 'danger'
+                              : 'warning'
                         }
                       >
                         {inv.status}
@@ -271,16 +511,32 @@ export const InvoicesPage: React.FC = () => {
                         <span className="text-slate-400">Original</span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-right space-x-2">
+                    <td
+                      className="px-6 py-4 text-right space-x-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setViewInvoice(inv)}
+                        className="gap-1.5"
+                        title="View Full Invoice Details"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        <span>View</span>
+                      </Button>
+
                       <Button
                         variant="secondary"
                         size="sm"
                         onClick={() => handlePrintReprint(inv)}
                         className="gap-1.5"
+                        title="Print thermal receipt"
                       >
                         <Printer className="w-3.5 h-3.5 text-slate-500" />
                         <span>Receipt</span>
                       </Button>
+
                       {inv.status === 'COMPLETED' && (
                         <>
                           <Button
@@ -315,6 +571,196 @@ export const InvoicesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Full Invoice Details Modal */}
+      {viewInvoice && (
+        <Modal
+          isOpen={!!viewInvoice}
+          onClose={() => setViewInvoice(null)}
+          title={`Invoice Details: ${viewInvoice.invoiceNumber}`}
+          maxWidth="2xl"
+        >
+          <div className="space-y-4 text-xs">
+            {/* Invoice Metadata Header */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/60 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <span className="text-slate-400 text-[11px] block uppercase font-medium">Invoice Number</span>
+                <span className="font-mono font-bold text-sm text-slate-900 dark:text-white">
+                  {viewInvoice.invoiceNumber}
+                </span>
+                <div className="mt-1">
+                  <Badge variant={viewInvoice.status === 'COMPLETED' ? 'success' : viewInvoice.status === 'VOIDED' ? 'danger' : 'warning'}>
+                    {viewInvoice.status}
+                  </Badge>
+                </div>
+              </div>
+              <div>
+                <span className="text-slate-400 text-[11px] block uppercase font-medium">Date & Time</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {formatDateTime(viewInvoice.createdAt)}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 text-[11px] block uppercase font-medium">Cashier</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {viewInvoice.cashier?.fullName || 'Cashier'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 text-[11px] block uppercase font-medium">Customer</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {viewInvoice.customer?.name || 'Walk-in Customer'}
+                </span>
+                {viewInvoice.customer?.phone && (
+                  <span className="text-slate-400 text-[10px] block font-mono">{viewInvoice.customer.phone}</span>
+                )}
+              </div>
+            </div>
+
+            {/* Itemized Dispensed Medicines Table */}
+            <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                <span>Dispensed Medicines & Items ({viewInvoice.items?.length || 0})</span>
+              </div>
+              <div className="max-h-60 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/40 text-slate-500 font-semibold uppercase tracking-wider border-b border-slate-100 dark:border-slate-700">
+                    <tr>
+                      <th className="px-3 py-2">Item</th>
+                      <th className="px-3 py-2">Batch / Exp</th>
+                      <th className="px-3 py-2 text-right">Qty</th>
+                      <th className="px-3 py-2 text-right">Price</th>
+                      <th className="px-3 py-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                    {viewInvoice.items?.map((it: any, idx: number) => (
+                      <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="px-3 py-2.5">
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {it.medicine?.brandName || it.medicineName || 'Medicine'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate max-w-xs">
+                            {it.medicine?.name} {it.medicine?.strength ? `• ${it.medicine.strength}` : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px]">
+                          <div className="text-slate-700 dark:text-slate-300">{it.batch?.batchNumber || 'N/A'}</div>
+                          <div className="text-amber-600 dark:text-amber-400 text-[10px]">
+                            {it.batch?.expiryDate ? formatDate(it.batch.expiryDate) : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold text-slate-800 dark:text-slate-200">
+                          {it.quantity} {it.unit?.unitName || ''}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-slate-600 dark:text-slate-400">
+                          {formatLKR(it.unitPrice)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                          {formatLKR(it.lineTotal || (it.quantity * it.unitPrice))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Financial & Payment Breakdown Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Payment Methods */}
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-2">
+                <span className="font-bold text-slate-700 dark:text-slate-300 block">Payment Method Breakdown</span>
+                <div className="space-y-1.5">
+                  {viewInvoice.payments && viewInvoice.payments.length > 0 ? (
+                    viewInvoice.payments.map((p: any, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between font-mono bg-white dark:bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300 uppercase">
+                          {p.paymentMethod}
+                          {p.referenceCode ? ` (${p.referenceCode})` : ''}
+                        </span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatLKR(p.amount)}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex items-center justify-between font-mono bg-white dark:bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">CASH</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">{formatLKR(viewInvoice.grandTotal)}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between text-slate-500 font-mono">
+                  <span>Amount Tendered:</span>
+                  <span>{formatLKR(viewInvoice.amountPaid || viewInvoice.grandTotal)}</span>
+                </div>
+                {(() => {
+                  const tenderedAmt = Number(viewInvoice.amountPaid || viewInvoice.grandTotal || 0);
+                  const netAmt = Number(viewInvoice.grandTotal || 0);
+                  const chg =
+                    Number(viewInvoice.changeAmount) > 0
+                      ? Number(viewInvoice.changeAmount)
+                      : Math.max(0, tenderedAmt - netAmt);
+                  return chg > 0 ? (
+                    <div className="flex justify-between text-slate-500 font-mono">
+                      <span>Change Returned:</span>
+                      <span className="font-bold text-slate-700 dark:text-slate-300">
+                        {formatLKR(chg)}
+                      </span>
+                    </div>
+                  ) : null;
+                })()}
+              </div>
+
+              {/* Totals Summary */}
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-2">
+                <span className="font-bold text-slate-700 dark:text-slate-300 block">Bill Summary</span>
+                <div className="space-y-1 font-mono text-slate-600 dark:text-slate-300">
+                  <div className="flex justify-between">
+                    <span>Subtotal:</span>
+                    <span>{formatLKR(viewInvoice.subtotal)}</span>
+                  </div>
+                  {Number(viewInvoice.discountAmount || 0) > 0 && (
+                    <div className="flex justify-between text-rose-600">
+                      <span>Discount:</span>
+                      <span>-{formatLKR(viewInvoice.discountAmount)}</span>
+                    </div>
+                  )}
+                  {Number(viewInvoice.taxAmount || 0) > 0 && (
+                    <div className="flex justify-between text-slate-500">
+                      <span>Tax / SSCL:</span>
+                      <span>+{formatLKR(viewInvoice.taxAmount)}</span>
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-bold text-base text-slate-900 dark:text-white">
+                    <span>Grand Total:</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono">{formatLKR(viewInvoice.grandTotal)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Actions */}
+            <div className="flex justify-between items-center pt-3 border-t border-slate-200 dark:border-slate-700">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  handlePrintReprint(viewInvoice);
+                }}
+                className="gap-1.5"
+              >
+                <Printer className="w-4 h-4 text-slate-500" />
+                <span>Print Receipt (58/80mm)</span>
+              </Button>
+
+              <Button variant="secondary" onClick={() => setViewInvoice(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Thermal Receipt Preview Modal */}
       {previewInvoice && (

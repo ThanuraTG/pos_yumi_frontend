@@ -16,6 +16,8 @@ import {
   LogOut,
   FolderTree,
   MessageSquare,
+  QrCode,
+  FileText,
   ChevronDown,
   ChevronRight
 } from 'lucide-react';
@@ -23,6 +25,7 @@ import { Can } from '../common/Can';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { confirmModal } from '../../stores/useConfirmStore';
 import { toast } from '../../stores/useToastStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { ENV } from '../../config/env';
 
 interface SubItem {
@@ -47,12 +50,13 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
   const { user, logout } = useAuthStore();
+  const { settings } = useSettingsStore();
   const location = useLocation();
 
   const handleLogout = async () => {
     const confirmed = await confirmModal({
       title: 'Sign Out Confirmation',
-      message: `Are you sure you want to sign out of ${ENV.APP_NAME} POS?\nYour active session will be securely closed.`,
+      message: `Are you sure you want to sign out of ${settings.PHARMACY_NAME || ENV.APP_NAME} POS?\nYour active session will be securely closed.`,
       confirmText: 'Yes, Sign Out',
       cancelText: 'Cancel',
       type: 'danger'
@@ -136,6 +140,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
       ]
     },
     {
+      label: 'Prescriptions ',
+      path: '/prescriptions',
+      icon: FileText,
+      perm: 'prescriptions.view'
+    },
+    {
       label: 'Procurement (GRN)',
       path: '/purchases/grn',
       icon: Truck,
@@ -182,6 +192,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
       perm: 'reports.view_sales'
     },
     {
+      label: 'QR Generator',
+      path: '/admin/qr-generator',
+      icon: QrCode,
+      perm: 'settings.manage'
+    },
+    {
       label: 'Settings',
       path: '/admin/settings',
       icon: Settings,
@@ -203,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
         {!isCollapsed && (
           <div className="min-w-0">
             <h1 className="font-bold text-base text-slate-900 dark:text-white leading-tight truncate">
-              {ENV.APP_NAME}
+              {settings.PHARMACY_NAME || ENV.APP_NAME}
             </h1>
             <p className="text-xs text-slate-400">{ENV.APP_EDITION}</p>
           </div>

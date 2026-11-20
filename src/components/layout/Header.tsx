@@ -7,6 +7,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { confirmModal } from '../../stores/useConfirmStore';
 import { toast } from '../../stores/useToastStore';
 import { ENV } from '../../config/env';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { OfflineSyncModal } from '../pos/OfflineSyncModal';
 import { useOfflineSync } from '../../services/offline/offlineSync.service';
@@ -93,7 +94,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
     setIsProfileOpen(false);
     const confirmed = await confirmModal({
       title: 'Sign Out Confirmation',
-      message: `Are you sure you want to sign out of ${ENV.APP_NAME} POS?\nYour active session will be securely closed.`,
+      message: `Are you sure you want to sign out of ${useSettingsStore.getState().settings.PHARMACY_NAME || ENV.APP_NAME} POS?\nYour active session will be securely closed.`,
       confirmText: 'Yes, Sign Out',
       cancelText: 'Cancel',
       type: 'danger'

@@ -18,6 +18,7 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { StaffPage } from '../pages/StaffPage';
 import { WhatsAppPage } from '../pages/WhatsAppPage';
 import { CustomerSelfRegisterPage } from '../pages/CustomerSelfRegisterPage';
+import { QrGeneratorPage } from '../pages/QrGeneratorPage';
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -47,6 +48,8 @@ export const AppRoutes: React.FC = () => {
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/admin/settings" element={<SettingsPage />} />
           <Route path="/admin/staff" element={<StaffPage />} />
+          <Route path="/admin/qr-generator" element={<QrGeneratorPage />} />
+          <Route path="/qr-generator" element={<QrGeneratorPage />} />
 
           {/* Catch-all route within dashboard */}
           <Route path="*" element={<Navigate to="/pos" replace />} />

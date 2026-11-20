@@ -36,6 +36,7 @@ import { Input } from '../components/common/Input';
 import { ENV } from '../config/env';
 import { Badge } from '../components/common/Badge';
 import { toast } from '../stores/useToastStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 
 type WhatsAppTab =
   | 'OVERVIEW'
@@ -47,6 +48,8 @@ type WhatsAppTab =
   | 'CUSTOMER_NUMBERS';
 
 export const WhatsAppPage: React.FC = () => {
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME;
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<WhatsAppTab>('OVERVIEW');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -119,8 +122,8 @@ export const WhatsAppPage: React.FC = () => {
             language: 'en_US',
             status: 'APPROVED',
             header: 'Medication Schedule Notice',
-            body: `Hello {{1}}, this is a friendly reminder from ${ENV.APP_NAME} to take your {{2}} ({{3}}) scheduled for {{4}}.`,
-            footer: `Reply STOP to opt out | ${ENV.APP_NAME} Health`,
+            body: `Hello {{1}}, this is a friendly reminder from ${pharmacyName} to take your {{2}} ({{3}}) scheduled for {{4}}.`,
+            footer: `Reply STOP to opt out | ${pharmacyName} Health`,
             buttons: ['Taken', 'Remind in 1 Hour']
           },
           {
@@ -131,7 +134,7 @@ export const WhatsAppPage: React.FC = () => {
             status: 'APPROVED',
             header: 'Prescription Refill Ready',
             body: 'Dear {{1}}, your chronic medicine prescription for {{2}} is due for refill. Click below to confirm pickup or delivery.',
-            footer: `${ENV.APP_NAME} Patient Care`,
+            footer: `${pharmacyName} Patient Care`,
             buttons: ['Confirm Order', 'Call Pharmacist']
           },
           {
@@ -141,7 +144,7 @@ export const WhatsAppPage: React.FC = () => {
             language: 'en_US',
             status: 'APPROVED',
             header: 'Official Pharmacy E-Receipt',
-            body: `Thank you for visiting ${ENV.APP_NAME}! Your purchase receipt #{{1}} for {{2}} is ready. Download attached PDF.`,
+            body: `Thank you for visiting ${pharmacyName}! Your purchase receipt #{{1}} for {{2}} is ready. Download attached PDF.`,
             footer: 'Official GST/VAT Tax Invoice',
             buttons: ['Download PDF']
           }

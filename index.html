@@ -5,10 +5,36 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>%VITE_APP_TITLE%</title>
+    <script>
+      // Early document title synchronization from cached pharmacy settings
+      (function() {
+        try {
+          var raw = localStorage.getItem('pharmacy_settings');
+          if (raw) {
+            var s = JSON.parse(raw);
+            if (s && s.PHARMACY_NAME) {
+              document.title = s.PHARMACY_NAME + ' - POS & Management';
+            }
+          }
+        } catch(e) {}
+      })();
+    </script>
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <script>
+      // Filter out React development info notification (chunk-WERSD76P.js:21551)
+      (function() {
+        var _info = console.info;
+        console.info = function() {
+          if (arguments[0] && typeof arguments[0] === 'string' && arguments[0].indexOf('Download the React DevTools') !== -1) {
+            return;
+          }
+          _info.apply(console, arguments);
+        };
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased font-sans">
     <div id="root"></div>

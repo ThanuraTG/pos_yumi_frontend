@@ -21,6 +21,23 @@ instance.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+let isRefreshing = false;
+let failedQueue: Array<{
+  resolve: (value?: any) => void;
+  reject: (reason?: any) => void;
+}> = [];
+
+const processQueue = (error: any, token: string | null = null) => {
+  failedQueue.forEach((prom) => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+};
+
 instance.interceptors.response.use(
   (response) => {
     // Unwrap the standard { success: true, data: ... } response
@@ -30,13 +47,73 @@ instance.interceptors.response.use(
     return response.data;
   },
   async (error) => {
-    if (error.response?.status === 401) {
-      // Clear token and redirect to login if unauthorized
-      useAuthStore.getState().logout();
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
+    const originalRequest = error.config;
+
+    if (error.response?.status === 401 && !originalRequest?._retry) {
+      // Do not try to refresh if the request was to login or refresh itself
+      if (originalRequest?.url?.includes('/auth/login') || originalRequest?.url?.includes('/auth/refresh')) {
+        useAuthStore.getState().logout();
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
+        return Promise.reject(error);
+      }
+
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        })
+          .then((token) => {
+            if (originalRequest?.headers) {
+              originalRequest.headers.Authorization = `Bearer ${token}`;
+            }
+            return instance(originalRequest);
+          })
+          .catch((err) => Promise.reject(err));
+      }
+
+      if (originalRequest) {
+        originalRequest._retry = true;
+      }
+      isRefreshing = true;
+
+      const refreshToken =
+        useAuthStore.getState().refreshToken || localStorage.getItem('auth_refresh_token');
+
+      try {
+        const refreshRes = await axios.post(
+          `${ENV.API_BASE_URL}/auth/refresh`,
+          { refreshToken },
+          { withCredentials: true }
+        );
+
+        const newAccessToken =
+          refreshRes.data?.data?.accessToken || refreshRes.data?.accessToken;
+        const newRefreshToken =
+          refreshRes.data?.data?.refreshToken || refreshRes.data?.refreshToken;
+
+        if (newAccessToken) {
+          useAuthStore.getState().setAccessToken(newAccessToken, newRefreshToken);
+          if (originalRequest?.headers) {
+            originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+          }
+          processQueue(null, newAccessToken);
+          return instance(originalRequest);
+        } else {
+          throw new Error('No access token returned from refresh');
+        }
+      } catch (refreshErr) {
+        processQueue(refreshErr, null);
+        useAuthStore.getState().logout();
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
+        return Promise.reject(refreshErr);
+      } finally {
+        isRefreshing = false;
       }
     }
+
     const message = error.response?.data?.message || error.message || 'An unexpected error occurred';
     return Promise.reject(new Error(message));
   }

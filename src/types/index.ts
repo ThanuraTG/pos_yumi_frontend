@@ -74,7 +74,10 @@ export interface CashSession {
   expectedAmount?: number;
   variance?: number;
   currentDrawerCash?: number;
+  totalSales?: number;
   totalCashSales?: number;
+  totalCardSales?: number;
+  totalBankSales?: number;
   totalCashRefunds?: number;
   totalExpenses?: number;
   status: 'OPEN' | 'CLOSED';

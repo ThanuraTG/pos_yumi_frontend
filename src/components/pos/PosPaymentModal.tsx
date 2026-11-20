@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { ENV } from '../../config/env';
 import { toast } from '../../stores/useToastStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
 interface PosPaymentModalProps {
   isOpen: boolean;
@@ -56,12 +57,17 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   const taxAmount = getTaxAmount();
   const grandTotal = getGrandTotal();
 
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'PharmaSys Retail Pharmacy';
+  const pharmacyPhone = settings.PHARMACY_PHONE || ENV.PHARMACY_PHONE || '+94 11 234 5678';
+
   // Payment method: Removed LankaPay QR, Store Credit (Khata), Split Tender per user requirement
   const [tenderMethod, setTenderMethod] = useState<'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER'>('CASH');
 
   const [amountReceived, setAmountReceived] = useState<string>(grandTotal.toString());
   const [referenceCode, setReferenceCode] = useState<string>('');
-  const [bankName, setBankName] = useState<string>('Commercial Bank');
+  const [cardType, setCardType] = useState<string>('Visa');
+  const [bankName, setBankName] = useState<string>('BOC');
 
   // Customer search & selection within payment modal
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,6 +101,8 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
       setSearchQuery('');
       setSearchResults([]);
       setIsQuickRegOpen(false);
+      setReferenceCode('');
+      setCardType('Visa');
       // Auto-set delivery mode based on customer presence
       if (customerId && customerName !== 'Walk-in Customer') {
         setDeliveryMode('EBILL');
@@ -234,7 +242,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         {
           method: 'CREDIT_CARD',
           amount: grandTotal,
-          referenceCode: referenceCode || 'POS-CARD-REF'
+          referenceCode: cardType
         }
       ];
       totalPaid = grandTotal;
@@ -377,6 +385,10 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
 
       const invoice: any = await apiClient.post('/sales/checkout', payload);
 
+      // Ensure amountPaid and changeAmount are correctly reflected on the invoice
+      invoice.amountPaid = totalPaid;
+      invoice.changeAmount = Math.max(0, totalPaid - grandTotal);
+
       // E-Bill Dispatch via WhatsApp to registered customer phone
       const targetPhone = customerPhone || invoice.customer?.phone;
       if (deliveryMode === 'EBILL' && targetPhone) {
@@ -392,14 +404,20 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
             .join('\n');
 
           const ebillText = [
-            `🏥 *${ENV.PHARMACY_NAME || 'PharmaSys Retail Pharmacy'}*`,
+            `🏥 *${pharmacyName}*`,
             `━━━━━━━━━━━━━━━━━━━━`,
             `🧾 *DIGITAL TAX INVOICE / E-RECEIPT*`,
             `━━━━━━━━━━━━━━━━━━━━`,
             `*Invoice #:* ${invoice.invoiceNumber || 'INV'}`,
             `*Date:* ${new Date().toLocaleString()}`,
             `*Customer:* ${customerName || 'Customer'} (${targetPhone})`,
-            `*Payment:* ${tenderMethod === 'CASH' ? 'Cash' : tenderMethod === 'CREDIT_CARD' ? 'Card' : 'Bank Transfer'}`,
+            `*Payment:* ${
+              tenderMethod === 'CASH'
+                ? 'Cash'
+                : tenderMethod === 'CREDIT_CARD'
+                ? `Card (${cardType}${referenceCode.trim() ? ` - ${referenceCode.trim()}` : ''})`
+                : `Bank Transfer (${bankName})`
+            }`,
             `━━━━━━━━━━━━━━━━━━━━`,
             `*Items Dispensed:*`,
             itemsSummary,
@@ -412,7 +430,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
             tenderMethod === 'CASH' && changeDue > 0 ? `Change Return: ${formatLKR(changeDue)}` : '',
             `━━━━━━━━━━━━━━━━━━━━`,
             `Thank you for your visit! Stay healthy.`,
-            `Hotline: +94 11 234 5678`
+            `Hotline: ${pharmacyPhone}`
           ]
             .filter(Boolean)
             .join('\n');
@@ -844,19 +862,30 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         {tenderMethod === 'CREDIT_CARD' && (
           <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-3 border border-slate-200 dark:border-slate-700 text-xs">
             <div>
-              <label className="block text-slate-500 mb-1">Card Approval / Trace Reference #</label>
-              <input
-                type="text"
-                placeholder="e.g. VISA-AUTH-88291"
-                value={referenceCode}
-                onChange={(e) => setReferenceCode(e.target.value)}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border rounded-xl font-mono"
+              <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
+                Card Type / Scheme *
+              </label>
+              <select
+                value={cardType}
+                onChange={(e) => setCardType(e.target.value)}
+                className="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
                 autoFocus
-              />
+              >
+                <option value="Visa">Visa (Credit / Debit)</option>
+                <option value="Mastercard">Mastercard (Credit / Debit)</option>
+                <option value="LankaPay / JCB">LankaPay / JCB (National Card Scheme)</option>
+                <option value="American Express (Amex)">American Express (Amex)</option>
+                <option value="UnionPay">UnionPay</option>
+                <option value="Other">Other Card</option>
+              </select>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Swipe or insert customer card in POS EDC terminal and confirm successful approval.
-            </p>
+
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+              <span>
+                Swipe, tap, or insert customer <strong>{cardType}</strong> card in POS EDC terminal and confirm successful approval.
+              </span>
+            </div>
           </div>
         )}
 
@@ -871,11 +900,22 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
                   onChange={(e) => setBankName(e.target.value)}
                   className="w-full px-3 py-2 bg-white dark:bg-slate-900 border rounded-xl"
                 >
-                  <option value="Commercial Bank">Commercial Bank</option>
-                  <option value="Sampath Bank">Sampath Bank</option>
-                  <option value="Bank of Ceylon (BOC)">Bank of Ceylon (BOC)</option>
-                  <option value="Hatton National Bank (HNB)">Hatton National Bank (HNB)</option>
+                  <option value="BOC">BOC</option>
+                  <option value="CDB">CDB</option>
+                  <option value="Commercial">Commercial</option>
+                  <option value="DFCC Bank">DFCC Bank</option>
+                  <option value="HNB">HNB</option>
+                  <option value="HNB Finance PLC">HNB Finance PLC</option>
+                  <option value="NSB">NSB</option>
+                  <option value="Nations Trust Bank">Nations Trust Bank</option>
+                  <option value="NDB">NDB</option>
+                  <option value="Pan Asia Bank">Pan Asia Bank</option>
                   <option value="People's Bank">People's Bank</option>
+                  <option value="RDB">RDB</option>
+                  <option value="Sampath">Sampath</option>
+                  <option value="Seylan Bank PLC">Seylan Bank PLC</option>
+                  <option value="Union Bank">Union Bank</option>
+                  <option value="Other Bank">Other Bank</option>
                 </select>
               </div>
               <div>

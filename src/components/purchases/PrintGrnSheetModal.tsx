@@ -5,6 +5,7 @@ import { Printer, Download, X } from 'lucide-react';
 import { formatLKR } from '../../utils/currency';
 import { formatDate } from '../../utils/date';
 import { ENV } from '../../config/env';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
 interface PrintGrnSheetModalProps {
   isOpen: boolean;
@@ -25,6 +26,14 @@ export const PrintGrnSheetModal: React.FC<PrintGrnSheetModalProps> = ({
   const invoiceRef = purchase.supplierInvoiceNo || purchase.invoiceReference || 'N/A';
   const supplier = purchase.supplier;
   const items = purchase.items || [];
+
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME;
+  const pharmacyAddress = settings.PHARMACY_ADDRESS || ENV.PHARMACY_ADDRESS;
+  const pharmacyPhone = settings.PHARMACY_PHONE || ENV.PHARMACY_PHONE;
+  const pharmacyEmail = settings.PHARMACY_EMAIL || ENV.PHARMACY_EMAIL;
+  const pharmacySlmc = settings.PHARMACY_SLMC_NO || settings.PHARMACY_SLMC_REG || ENV.PHARMACY_SLMC_REG;
+  const pharmacyTaxNo = settings.TAX_IDENTIFICATION_NO || settings.PHARMACY_TAX_NO || ENV.PHARMACY_TAX_NO;
 
   const handlePrint = () => {
     window.print();
@@ -66,16 +75,16 @@ export const PrintGrnSheetModal: React.FC<PrintGrnSheetModalProps> = ({
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-5">
             <div>
               <h1 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                {ENV.PHARMACY_NAME}
+                {pharmacyName}
               </h1>
               <p className="text-xs text-slate-600 mt-0.5">
-                {ENV.PHARMACY_ADDRESS}
+                {pharmacyAddress}
               </p>
               <p className="text-xs text-slate-600">
-                Tel: {ENV.PHARMACY_PHONE} | Email: {ENV.PHARMACY_EMAIL}
+                Tel: {pharmacyPhone} | Email: {pharmacyEmail}
               </p>
               <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                NMRA/SLMC Reg: {ENV.PHARMACY_SLMC_REG} | VAT No: {ENV.PHARMACY_TAX_NO}
+                NMRA/SLMC Reg: {pharmacySlmc} | VAT No: {pharmacyTaxNo}
               </p>
             </div>
             <div className="text-right">

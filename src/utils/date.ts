@@ -37,3 +37,19 @@ export const formatDateTime = (
     timeZone
   });
 };
+
+/**
+ * Calculates accurate age in full years from a date of birth compared to the current date/year
+ */
+export const calculateAge = (birthday: string | Date | undefined | null): number | null => {
+  if (!birthday) return null;
+  const birthDate = new Date(birthday);
+  if (isNaN(birthDate.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+};

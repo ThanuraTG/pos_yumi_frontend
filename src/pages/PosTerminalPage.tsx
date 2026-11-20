@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PosCatalogGrid } from '../components/pos/PosCatalogGrid';
 import { PosCartSidebar } from '../components/pos/PosCartSidebar';
@@ -21,6 +21,7 @@ import { toast } from '../stores/useToastStore';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { formatLKR } from '../utils/currency';
+import { playScanBeep } from '../utils/sound';
 import { ENV } from '../config/env';
 import {
   Printer,
@@ -91,11 +92,139 @@ export const PosTerminalPage: React.FC = () => {
     }
   });
 
-  // 2. Barcode scanner listener
-  useBarcodeScanner({
-    onScan: (scannedCode) => {
-      setSearchQuery(scannedCode);
+  // 2. Barcode scanner listener & auto-cart dispatcher
+  const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
+
+  const handleBarcodeScan = async (scannedCode: string) => {
+    const cleanCode = scannedCode.trim();
+    if (!cleanCode) return;
+
+    // Prevent duplicate scan firing within 250ms
+    const now = performance.now();
+    if (lastScanRef.current.code === cleanCode && now - lastScanRef.current.timestamp < 250) {
+      return;
     }
+    lastScanRef.current = { code: cleanCode, timestamp: now };
+
+    // 1. Look up in current loaded medicines
+    let matchedMed: any = medicines.find(
+      (m: any) =>
+        m.barcode === cleanCode ||
+        m.skuCode === cleanCode ||
+        (m.units && m.units.some((u: any) => u.barcode === cleanCode))
+    );
+
+    let matchedUnit: any = null;
+    if (matchedMed && matchedMed.units) {
+      matchedUnit = matchedMed.units.find((u: any) => u.barcode === cleanCode);
+    }
+
+    // Fallback: If only 1 medicine is displayed in catalog and user hits enter on search
+    if (!matchedMed && medicines.length === 1 && searchQuery.trim().toLowerCase() === cleanCode.toLowerCase()) {
+      matchedMed = medicines[0];
+    }
+
+    // 2. If not found in memory, query API/offline IndexedDB cache
+    if (!matchedMed) {
+      try {
+        let results: any[] = [];
+        if (isOnline) {
+          results = (await apiClient.get(`/medicines/search/pos?q=${encodeURIComponent(cleanCode)}`)) || [];
+        }
+        if (!results || results.length === 0) {
+          results = await offlineStorage.searchMedicines(cleanCode);
+        }
+
+        if (results && results.length > 0) {
+          matchedMed = results.find(
+            (m: any) =>
+              m.barcode === cleanCode ||
+              m.skuCode === cleanCode ||
+              (m.units && m.units.some((u: any) => u.barcode === cleanCode))
+          ) || results[0];
+
+          if (matchedMed && matchedMed.units) {
+            matchedUnit = matchedMed.units.find((u: any) => u.barcode === cleanCode);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to search medicine by barcode:', err);
+      }
+    }
+
+    // 3. Not found
+    if (!matchedMed) {
+      toast.error(`No medicine found with barcode "${cleanCode}"`, 'Barcode Not Found');
+      return;
+    }
+
+    // 4. Find valid active FEFO batch
+    const currentDate = new Date();
+    const validBatches = (matchedMed.batches || [])
+      .filter((b: any) => b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0 && new Date(b.expiryDate) > currentDate)
+      .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
+
+    if (validBatches.length === 0) {
+      toast.warning(`No active stock batches available for ${matchedMed.brandName || matchedMed.name}`, 'Stock Unavailable');
+      return;
+    }
+
+    const fefoBatch = validBatches[0];
+    const baseFactor = matchedUnit ? Number(matchedUnit.baseUnitFactor || 1) : 1;
+    const unitName = matchedUnit ? matchedUnit.unitName : (matchedMed.baseUnit || 'Unit');
+    const unitPrice = Number(fefoBatch.sellingPrice) * baseFactor;
+    const unitCost = Number(fefoBatch.costPrice) * baseFactor;
+
+    // Check available stock
+    const availableOnHand = Number(fefoBatch.quantityOnHand);
+    const maxPossibleUnits = Math.floor(availableOnHand / baseFactor);
+
+    const currentCartItems = useCartStore.getState().items;
+    const existingInCart = currentCartItems.find(
+      (i) => i.batchId === fefoBatch.id && i.unitName === unitName
+    );
+
+    const currentQty = existingInCart ? existingInCart.quantity : 0;
+    const nextQty = currentQty + 1;
+
+    if (nextQty > maxPossibleUnits) {
+      toast.warning(
+        `Cannot add more. Max stock for batch ${fefoBatch.batchNumber} is ${maxPossibleUnits} ${unitName}.`,
+        'Stock Limit Reached'
+      );
+      return;
+    }
+
+    // 5. Add to Cart (useCartStore.addItem will increment count if already in cart)
+    useCartStore.getState().addItem({
+      medicineId: matchedMed.id,
+      medicineName: matchedMed.name,
+      brandName: matchedMed.brandName,
+      batchId: fefoBatch.id,
+      batchNumber: fefoBatch.batchNumber,
+      expiryDate: fefoBatch.expiryDate,
+      quantity: 1,
+      availableStock: availableOnHand,
+      prescriptionRequired: matchedMed.prescriptionRequired,
+      unitId: matchedUnit?.id ? String(matchedUnit.id) : undefined,
+      unitName,
+      baseUnitFactor: baseFactor,
+      baseUnitPrice: Number(fefoBatch.sellingPrice),
+      availableUnits: matchedMed.units || [],
+      unitPrice,
+      unitCost,
+      discountPercentage: 0
+    });
+
+    // 6. Play audio POS beep
+    playScanBeep();
+
+    // 7. Clear search bar so it is ready for next item
+    setSearchQuery('');
+  };
+
+  useBarcodeScanner({
+    onScan: handleBarcodeScan
   });
 
   // Query for customers in customer modal
@@ -409,6 +538,7 @@ export const PosTerminalPage: React.FC = () => {
           medicines={medicines}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          onBarcodeScan={handleBarcodeScan}
           isLoading={isLoading}
         />
 

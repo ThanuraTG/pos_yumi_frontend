@@ -8,7 +8,7 @@ interface BarcodeScannerOptions {
 
 export const useBarcodeScanner = ({
   onScan,
-  maxIntervalMs = 50,
+  maxIntervalMs = 75,
   minLength = 3
 }: BarcodeScannerOptions) => {
   const bufferRef = useRef<string>('');
@@ -16,7 +16,7 @@ export const useBarcodeScanner = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if user is deliberately typing in a standard modal input
+      // Don't intercept if user is typing in a modal or non-pos search input
       const target = e.target as HTMLElement;
       if (
         target &&
@@ -31,20 +31,26 @@ export const useBarcodeScanner = ({
       lastTimeRef.current = now;
 
       if (e.key === 'Enter') {
-        if (bufferRef.current.length >= minLength) {
+        let code = bufferRef.current.trim();
+        // If buffer was empty/cleared by typing speed, check pos-main-search input value
+        if (code.length < minLength && target && target.id === 'pos-main-search') {
+          code = (target as HTMLInputElement).value.trim();
+        }
+
+        if (code.length >= minLength) {
           e.preventDefault();
-          onScan(bufferRef.current.trim());
+          onScan(code);
         }
         bufferRef.current = '';
         return;
       }
 
-      // If characters arrive too slowly, it's human typing -> clear buffer
+      // If characters arrive too slowly (human typing vs hardware scanner), clear buffer
       if (interval > maxIntervalMs) {
         bufferRef.current = '';
       }
 
-      if (e.key.length === 1) {
+      if (e.key && e.key.length === 1) {
         bufferRef.current += e.key;
       }
     };

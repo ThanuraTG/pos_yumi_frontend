@@ -98,11 +98,25 @@ export const PurchasesPage: React.FC = () => {
   });
   const medicines: any[] = medicinesData?.items || (Array.isArray(medicinesData) ? medicinesData : []);
 
-  // Filter Purchase Orders vs GRNs
-  const purchaseOrders = purchases.filter((p) => p.status === 'ORDERED' || p.status === 'DRAFT');
-  const grnRecords = purchases.filter((p) => p.status !== 'DRAFT');
+  // Strict separation of Purchase Orders (PO) vs Goods Received Notes (GRN)
+  const isPoRecord = (p: any) => {
+    const num = (p.purchaseNumber || '').toUpperCase();
+    if (num.startsWith('PO')) return true;
+    if (num.startsWith('GRN')) return false;
+    return p.status === 'ORDERED' || p.status === 'DRAFT';
+  };
 
-  // Filtered GRNs
+  const isGrnRecord = (p: any) => {
+    const num = (p.purchaseNumber || '').toUpperCase();
+    if (num.startsWith('GRN')) return true;
+    if (num.startsWith('PO')) return false;
+    return p.status === 'RECEIVED' || p.status === 'PARTIALLY_RECEIVED';
+  };
+
+  const purchaseOrders = purchases.filter(isPoRecord);
+  const grnRecords = purchases.filter(isGrnRecord);
+
+  // Filtered GRNs (Exclusively Goods Received Notes)
   const filteredGrns = grnRecords.filter((g) => {
     const matchesSearch =
       !grnSearch ||
@@ -117,8 +131,8 @@ export const PurchasesPage: React.FC = () => {
     return matchesSearch && matchesStatus;
   });
 
-  // Filtered POs
-  const filteredPos = purchases.filter((p) => {
+  // Filtered POs (Exclusively Purchase Orders)
+  const filteredPos = purchaseOrders.filter((p) => {
     const matchesSearch =
       !poSearch ||
       p.purchaseNumber?.toLowerCase().includes(poSearch.toLowerCase()) ||
@@ -320,9 +334,15 @@ export const PurchasesPage: React.FC = () => {
         >
           <FileText className="w-3.5 h-3.5" />
           <span>Purchase Orders (PO) & Workflow</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 font-mono">
+            {purchaseOrders.length}
+          </span>
           {activePoCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-slate-900 font-bold font-mono">
-              {activePoCount}
+            <span
+              className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-slate-900 font-bold font-mono"
+              title={`${activePoCount} Active/Ordered POs awaiting delivery`}
+            >
+              {activePoCount} active
             </span>
           )}
         </button>
@@ -384,7 +404,6 @@ export const PurchasesPage: React.FC = () => {
                 <option value="ALL">All GRN Statuses</option>
                 <option value="RECEIVED">Fully Received</option>
                 <option value="PARTIALLY_RECEIVED">Partially Received</option>
-                <option value="ORDERED">Ordered</option>
               </select>
             </div>
           </div>
@@ -395,7 +414,7 @@ export const PurchasesPage: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 font-semibold uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
                   <tr>
-                    <th className="px-5 py-3.5">GRN / PO Number</th>
+                    <th className="px-5 py-3.5">GRN Number</th>
                     <th className="px-5 py-3.5">Supplier Name</th>
                     <th className="px-5 py-3.5">Supplier Inv Ref</th>
                     <th className="px-5 py-3.5">Date Received</th>
@@ -558,7 +577,6 @@ export const PurchasesPage: React.FC = () => {
                     <th className="px-5 py-3.5">Order Date</th>
                     <th className="px-5 py-3.5">Expected Delivery</th>
                     <th className="px-5 py-3.5 text-center">Items Count</th>
-                    <th className="px-5 py-3.5 text-right">Est. Total Amount ({ENV.DEFAULT_CURRENCY})</th>
                     <th className="px-5 py-3.5 text-center">Status</th>
                     <th className="px-5 py-3.5 text-right">Workflow Actions</th>
                   </tr>
@@ -566,13 +584,13 @@ export const PurchasesPage: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {grnLoading ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
+                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
                         Loading purchase orders...
                       </td>
                     </tr>
                   ) : filteredPos.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
+                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
                         No purchase orders found matching your search.
                       </td>
                     </tr>
@@ -600,9 +618,6 @@ export const PurchasesPage: React.FC = () => {
                           </td>
                           <td className="px-5 py-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
                             {po.items?.length || 0}
-                          </td>
-                          <td className="px-5 py-4 text-right font-mono font-bold text-slate-900 dark:text-white">
-                            {formatLKR(po.totalAmount)}
                           </td>
                           <td className="px-5 py-4 text-center">
                             <Badge
