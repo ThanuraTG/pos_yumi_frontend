@@ -18,6 +18,7 @@ import { Input } from '../common/Input';
 import { Badge } from '../common/Badge';
 import { apiClient } from '../../services/api.client';
 import { toast } from '../../stores/useToastStore';
+import { confirmModal } from '../../stores/useConfirmStore';
 
 interface BrandsGenericsModalProps {
   isOpen: boolean;
@@ -387,8 +388,15 @@ export const BrandsGenericsModal: React.FC<BrandsGenericsModalProps> = ({
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Delete generic molecule "${g.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmModal({
+                                  title: 'Delete Generic Molecule',
+                                  message: `Are you sure you want to delete generic molecule "${g.name}"?`,
+                                  confirmText: 'Delete Molecule',
+                                  cancelText: 'Cancel',
+                                  type: 'danger'
+                                });
+                                if (confirmed) {
                                   deleteGenericMutation.mutate(g.id);
                                 }
                               }}

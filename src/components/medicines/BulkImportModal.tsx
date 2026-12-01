@@ -114,7 +114,10 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
       'Mild diarrhea, nausea, allergic rashes'
     ];
 
-    const csvContent = [headers.join(','), sampleRow1.join(','), sampleRow2.join(',')].join('\n');
+    const formatCsvRow = (cells: string[]) =>
+      cells.map((c) => (c.includes(',') || c.includes('"') || c.includes('\n') ? `"${c.replace(/"/g, '""')}"` : c)).join(',');
+
+    const csvContent = [formatCsvRow(headers), formatCsvRow(sampleRow1), formatCsvRow(sampleRow2)].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -123,33 +126,68 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // Robust RFC 4180 multi-line CSV parser
+  const parseCsvRows = (text: string): string[][] => {
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentField = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      if (char === '"') {
+        if (inQuotes && text[i + 1] === '"') {
+          currentField += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (char === ',' && !inQuotes) {
+        currentRow.push(currentField.trim());
+        currentField = '';
+      } else if ((char === '\n' || char === '\r') && !inQuotes) {
+        if (char === '\r' && text[i + 1] === '\n') {
+          i++;
+        }
+        currentRow.push(currentField.trim());
+        if (currentRow.some((cell) => cell.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentField = '';
+      } else {
+        currentField += char;
+      }
+    }
+
+    currentRow.push(currentField.trim());
+    if (currentRow.some((cell) => cell.length > 0)) {
+      rows.push(currentRow);
+    }
+
+    return rows;
   };
 
   // Parse CSV client-side
   const parseCSV = (text: string) => {
     try {
-      const lines = text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.length > 0);
-
-      if (lines.length < 2) {
+      const allRows = parseCsvRows(text);
+      if (allRows.length < 2) {
         throw new Error('CSV file must have a header row and at least one data row.');
       }
 
-      // Simple CSV header parser
-      const headers = lines[0].split(',').map((h) => h.replace(/^["']|["']$/g, '').trim());
+      const headers = allRows[0].map((h) => h.trim());
 
       const rows: any[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        // Handle comma within quotes if any
-        const regex = /(".*?"|[^",\s]+)(?=\s*,|\s*$)/g;
-        // Basic split fallback
-        const values = lines[i].split(',').map((v) => v.replace(/^["']|["']$/g, '').trim());
+      for (let i = 1; i < allRows.length; i++) {
+        const values = allRows[i];
 
         const obj: any = {};
         headers.forEach((header, idx) => {
-          obj[header] = values[idx] || '';
+          obj[header] = values[idx] ?? '';
         });
 
         if (obj.brandName || obj.name) {

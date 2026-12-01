@@ -37,6 +37,7 @@ import { ENV } from '../config/env';
 import { Badge } from '../components/common/Badge';
 import { toast } from '../stores/useToastStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useAuthStore } from '../stores/useAuthStore';
 
 type WhatsAppTab =
   | 'OVERVIEW'
@@ -49,6 +50,8 @@ type WhatsAppTab =
 
 export const WhatsAppPage: React.FC = () => {
   const { settings } = useSettingsStore();
+  const { user } = useAuthStore();
+  const canManageSettings = Boolean(user?.roles?.includes('SUPER_ADMIN') || user?.permissions?.includes('settings.manage'));
   const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME;
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<WhatsAppTab>('OVERVIEW');
@@ -82,16 +85,16 @@ export const WhatsAppPage: React.FC = () => {
       try {
         return (await apiClient.get('/notifications/config')) || {};
       } catch (err) {
-        console.warn('Failed to load notifications config, using default settings');
+        console.warn('Failed to load notifications config, using fallback settings');
         return {
           apiUrl: ENV.WHATSAPP_API_URL,
-          phoneNumberId: ENV.WHATSAPP_PHONE_NUMBER_ID,
-          wabaId: ENV.WHATSAPP_WABA_ID,
-          hasToken: true,
-          webhookUrl: ENV.WHATSAPP_WEBHOOK_URL,
-          webhookVerified: true,
-          queueStatus: 'ACTIVE',
-          rateLimitPerSec: ENV.WHATSAPP_RATE_LIMIT_PER_SEC,
+          phoneNumberId: ENV.WHATSAPP_PHONE_NUMBER_ID || '',
+          wabaId: ENV.WHATSAPP_WABA_ID || '',
+          hasToken: Boolean(ENV.WHATSAPP_PHONE_NUMBER_ID),
+          webhookUrl: ENV.WHATSAPP_WEBHOOK_URL || '',
+          webhookVerified: false,
+          queueStatus: 'INACTIVE',
+          rateLimitPerSec: ENV.WHATSAPP_RATE_LIMIT_PER_SEC || 10,
           autoRules: {
             medicineTimeReminders: true,
             dailyMedicineReminders: true,
@@ -104,6 +107,8 @@ export const WhatsAppPage: React.FC = () => {
       }
     }
   });
+
+  const isConfigured = Boolean(config?.hasToken && (config?.phoneNumberId || ENV.WHATSAPP_PHONE_NUMBER_ID));
 
   // 3. Fetch Templates
   const { data: templates = [], isLoading: templatesLoading } = useQuery({
@@ -164,9 +169,13 @@ export const WhatsAppPage: React.FC = () => {
     mutationFn: async (logId: string) => {
       return await apiClient.post(`/notifications/retry/${logId}`, {});
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['notifications-logs'] });
-      toast.success('Message re-queued successfully for WhatsApp dispatch.');
+      if (res?.success === false || res?.status === 'FAILED') {
+        toast.error(res?.errorMessage || res?.message || 'WhatsApp retry failed at provider gateway.');
+      } else {
+        toast.success('Message re-queued successfully for WhatsApp dispatch.');
+      }
     },
     onError: (err: any) => {
       toast.error(err.message || 'Failed to retry message.');
@@ -182,29 +191,38 @@ export const WhatsAppPage: React.FC = () => {
     }
     setIsSending(true);
     try {
-      if (selectedCustomerId) {
-        await apiClient.post('/notifications/whatsapp/send', {
-          customerId: selectedCustomerId,
-          medicineName: paramMedicine,
-          dosageInstruction: paramDosage,
-          scheduledTime: paramTime
-        });
+      const useCustomEndpoint =
+        !selectedCustomerId ||
+        selectedTemplate !== 'pharmacy_dosage_reminder' ||
+        Boolean(customTextMessage.trim());
+
+      const res: any = useCustomEndpoint
+        ? await apiClient.post('/notifications/whatsapp/send-custom', {
+            phone: recipientPhone,
+            customerId: selectedCustomerId || undefined,
+            templateName: selectedTemplate,
+            customText: customTextMessage,
+            params: {
+              patientName: paramPatientName,
+              medicine: paramMedicine,
+              dosage: paramDosage,
+              time: paramTime
+            }
+          })
+        : await apiClient.post('/notifications/whatsapp/send', {
+            customerId: selectedCustomerId,
+            medicineName: paramMedicine,
+            dosageInstruction: paramDosage,
+            scheduledTime: paramTime
+          });
+
+      if (res?.success === false || res?.status === 'FAILED') {
+        toast.error(res?.errorMessage || res?.message || `WhatsApp delivery to ${recipientPhone} failed.`);
       } else {
-        await apiClient.post('/notifications/whatsapp/send-custom', {
-          phone: recipientPhone,
-          templateName: selectedTemplate,
-          customText: customTextMessage,
-          params: {
-            patientName: paramPatientName,
-            medicine: paramMedicine,
-            dosage: paramDosage,
-            time: paramTime
-          }
-        });
+        toast.success(`WhatsApp message dispatched to ${recipientPhone}`);
+        setActiveTab('MESSAGE_HISTORY');
       }
-      toast.success(`WhatsApp message dispatched to ${recipientPhone}`);
       refetchLogs();
-      setActiveTab('MESSAGE_HISTORY');
     } catch (err: any) {
       toast.error(err.message || 'Failed to dispatch WhatsApp message');
     } finally {
@@ -214,6 +232,10 @@ export const WhatsAppPage: React.FC = () => {
 
   // Dispatch scheduled reminder test
   const handleDispatchSchedule = async (slot: 'MORNING' | 'AFTERNOON' | 'NIGHT') => {
+    if (!canManageSettings) {
+      toast.error('Permission denied: settings.manage required to dispatch scheduled reminders.');
+      return;
+    }
     try {
       const res: any = await apiClient.post('/notifications/whatsapp/dispatch-schedule', { timeSlot: slot });
       toast.success(`Dispatched ${slot.toLowerCase()} reminders to ${res?.dispatchedCount || 0} consented patients.`);
@@ -225,9 +247,17 @@ export const WhatsAppPage: React.FC = () => {
 
   // Quick Test Ping
   const handleQuickTest = async () => {
+    if (!canManageSettings) {
+      toast.error('Permission denied: settings.manage required to run WhatsApp gateway tests.');
+      return;
+    }
     try {
       const res: any = await apiClient.post('/notifications/test', { phone: recipientPhone });
-      toast.success(`Test ping dispatched! Provider ID: ${res?.providerMessageId || 'OK'}`);
+      if (res?.success === false || res?.status === 'FAILED') {
+        toast.error(res?.errorMessage || res?.message || 'WhatsApp gateway test ping failed.');
+      } else {
+        toast.success(`Test ping dispatched! Provider ID: ${res?.providerMessageId || 'OK'}`);
+      }
       refetchLogs();
     } catch (err: any) {
       toast.error(err.message || 'Failed test connection');
@@ -281,10 +311,17 @@ export const WhatsAppPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-slate-900 dark:text-white">WhatsApp Cloud API & Automations</h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Meta API v19.0 Connected
-              </span>
+              {isConfigured ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Meta API Connected
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                  Not Configured / Inactive
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Official Meta WhatsApp Cloud API integration, automatic patient dosage reminders, and e-invoices
@@ -293,10 +330,12 @@ export const WhatsAppPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleQuickTest} className="text-xs">
-            <Zap className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
-            Test Connection Ping
-          </Button>
+          {canManageSettings && (
+            <Button variant="outline" size="sm" onClick={handleQuickTest} className="text-xs">
+              <Zap className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
+              Test Connection Ping
+            </Button>
+          )}
           <Button
             size="sm"
             onClick={() => setActiveTab('SEND_MESSAGE')}
@@ -406,6 +445,8 @@ export const WhatsAppPage: React.FC = () => {
                     size="sm"
                     variant="outline"
                     className="w-full text-xs"
+                    disabled={!canManageSettings}
+                    title={!canManageSettings ? 'Requires settings.manage permission' : undefined}
                     onClick={() => handleDispatchSchedule('MORNING')}
                   >
                     Dispatch Morning Batch
@@ -422,6 +463,8 @@ export const WhatsAppPage: React.FC = () => {
                     size="sm"
                     variant="outline"
                     className="w-full text-xs"
+                    disabled={!canManageSettings}
+                    title={!canManageSettings ? 'Requires settings.manage permission' : undefined}
                     onClick={() => handleDispatchSchedule('AFTERNOON')}
                   >
                     Dispatch Afternoon Batch
@@ -438,6 +481,8 @@ export const WhatsAppPage: React.FC = () => {
                     size="sm"
                     variant="outline"
                     className="w-full text-xs"
+                    disabled={!canManageSettings}
+                    title={!canManageSettings ? 'Requires settings.manage permission' : undefined}
                     onClick={() => handleDispatchSchedule('NIGHT')}
                   >
                     Dispatch Night Batch
@@ -506,19 +551,35 @@ export const WhatsAppPage: React.FC = () => {
                 Meta WABA Connection Health
               </h3>
 
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl space-y-1">
+              <div className={`p-3 border rounded-xl space-y-1 ${
+                isConfigured
+                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+              }`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">Meta Cloud API</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold">ONLINE</span>
+                  <span className={`text-xs font-bold ${isConfigured ? 'text-emerald-900 dark:text-emerald-300' : 'text-slate-700 dark:text-slate-300'}`}>
+                    Meta Cloud API
+                  </span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                    isConfigured ? 'bg-emerald-600 text-white' : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}>
+                    {isConfigured ? 'ONLINE' : 'NOT CONFIGURED'}
+                  </span>
                 </div>
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-400">Phone ID: {config.phoneNumberId || '102938475610293'}</p>
+                <p className={`text-[11px] ${isConfigured ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Phone ID: {config.phoneNumberId || 'Not Configured'}
+                </p>
               </div>
 
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
                   <span className="text-slate-400">Webhook Verification</span>
-                  <span className="font-semibold text-emerald-600 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+                  <span className={`font-semibold flex items-center gap-1 ${config.hasWebhookVerifyToken || config.webhookVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {config.hasWebhookVerifyToken || config.webhookVerified ? (
+                      <><CheckCircle2 className="w-3.5 h-3.5" /> Configured</>
+                    ) : (
+                      <><AlertCircle className="w-3.5 h-3.5" /> Unverified</>
+                    )}
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
@@ -604,13 +665,14 @@ export const WhatsAppPage: React.FC = () => {
                 <div className="flex gap-2">
                   <input
                     disabled
-                    value={config.wabaId || '394820194820192'}
+                    value={config.wabaId || 'Not Configured'}
                     className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-semibold"
                   />
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => copyToClipboard(config.wabaId || '394820194820192', 'waba')}
+                    disabled={!config.wabaId}
+                    onClick={() => copyToClipboard(config.wabaId || '', 'waba')}
                   >
                     {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                   </Button>
@@ -624,13 +686,14 @@ export const WhatsAppPage: React.FC = () => {
                 <div className="flex gap-2">
                   <input
                     disabled
-                    value={config.phoneNumberId || '102938475610293'}
+                    value={config.phoneNumberId || 'Not Configured'}
                     className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-semibold"
                   />
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => copyToClipboard(config.phoneNumberId || '102938475610293', 'phone_id')}
+                    disabled={!config.phoneNumberId}
+                    onClick={() => copyToClipboard(config.phoneNumberId || '', 'phone_id')}
                   >
                     {copiedKey === 'phone_id' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                   </Button>
@@ -646,10 +709,14 @@ export const WhatsAppPage: React.FC = () => {
                   <input
                     type="password"
                     disabled
-                    value="EAAO...94820194820192_PERMANENT_TOKEN_ACTIVE"
+                    value={config.hasToken ? '••••••••••••••••••••••••' : '(Not configured - Set in .env)'}
                     className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-emerald-600 font-semibold"
                   />
-                  <Badge variant="success" className="shrink-0 self-center">ACTIVE</Badge>
+                  {config.hasToken ? (
+                    <Badge variant="success" className="shrink-0 self-center">ACTIVE</Badge>
+                  ) : (
+                    <Badge variant="neutral" className="shrink-0 self-center">NOT SET</Badge>
+                  )}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">Generated via Meta Business Settings &rarr; System Users &rarr; whatsapp_business_messaging</p>
               </div>
@@ -672,7 +739,11 @@ export const WhatsAppPage: React.FC = () => {
                   <h4 className="font-bold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
                     Webhook Configuration & Verification
                   </h4>
-                  <Badge variant="success">HMAC-SHA256 VERIFIED</Badge>
+                  {config.webhookVerified ? (
+                    <Badge variant="success">HMAC-SHA256 VERIFIED</Badge>
+                  ) : (
+                    <Badge variant="warning">UNVERIFIED</Badge>
+                  )}
                 </div>
 
                 <div>
@@ -688,6 +759,7 @@ export const WhatsAppPage: React.FC = () => {
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={!config.webhookUrl}
                       onClick={() =>
                         copyToClipboard(
                           config.webhookUrl || ENV.WHATSAPP_WEBHOOK_URL,
@@ -707,18 +779,9 @@ export const WhatsAppPage: React.FC = () => {
                   <div className="flex gap-2">
                     <input
                       disabled
-                      value={config.webhookVerifyToken || 'pharma_secure_verify_2026'}
+                      value={config.hasWebhookVerifyToken ? 'Configured on server (hidden for security)' : '(Not configured)'}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold"
                     />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        copyToClipboard(config.webhookVerifyToken || 'pharma_secure_verify_2026', 'verify_token')
-                      }
-                    >
-                      {copiedKey === 'verify_token' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    </Button>
                   </div>
                 </div>
 
@@ -729,12 +792,22 @@ export const WhatsAppPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Meta Webhook Verification Status: Active
+              <div className={`p-4 rounded-xl border space-y-2 ${
+                config.webhookVerified
+                  ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+              }`}>
+                <div className={`flex items-center gap-2 font-bold text-xs ${
+                  config.webhookVerified ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-700 dark:text-slate-300'
+                }`}>
+                  {config.webhookVerified ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-amber-500" />
+                  )}
+                  Meta Webhook Status: {config.webhookVerified ? 'Active & Verified' : 'Awaiting Webhook Setup'}
                 </div>
-                <p className="text-xs text-emerald-700 dark:text-emerald-400 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   Inbound customer replies (e.g. "STOP" opt-out requests or "YES" refill confirmations) and real-time delivery ticks (Sent, Delivered, Read) are being processed live by the backend webhook controller.
                 </p>
               </div>
@@ -1109,7 +1182,7 @@ export const WhatsAppPage: React.FC = () => {
                     P
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-xs truncate">{ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`}</p>
+                    <p className="font-bold text-xs truncate">{pharmacyName}</p>
                     <p className="text-[9px] text-emerald-200 truncate">Official Verified Account</p>
                   </div>
                 </div>
@@ -1121,10 +1194,10 @@ export const WhatsAppPage: React.FC = () => {
                       <HeartPulse className="w-3 h-3" /> Medication Schedule Notice
                     </div>
                     <p className="text-[11px] leading-relaxed">
-                      Hello <span className="font-semibold text-emerald-600">{paramPatientName || 'Patient'}</span>, this is a friendly reminder from {ENV.APP_NAME} to take your <span className="font-semibold">{paramMedicine || 'Medication'}</span> ({paramDosage || '1 Tab'}) scheduled for <span className="font-semibold">{paramTime || 'Now'}</span>.
+                      Hello <span className="font-semibold text-emerald-600">{paramPatientName || 'Patient'}</span>, this is a friendly reminder from {pharmacyName} to take your <span className="font-semibold">{paramMedicine || 'Medication'}</span> ({paramDosage || '1 Tab'}) scheduled for <span className="font-semibold">{paramTime || 'Now'}</span>.
                     </p>
                     <div className="flex items-center justify-between text-[9px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                      <span>{ENV.PHARMACY_NAME || `${ENV.APP_NAME} Pharmacy`}</span>
+                      <span>{pharmacyName}</span>
                       <span className="flex items-center gap-0.5 text-blue-500 font-semibold">
                         12:30 PM <CheckCheck className="w-3 h-3" />
                       </span>

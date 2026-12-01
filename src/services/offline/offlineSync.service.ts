@@ -24,8 +24,10 @@ class OfflineSyncService {
       window.addEventListener('online', () => {
         this.isOnlineStatus = true;
         this.notifyListeners();
-        // Automatically sync pending sales when connection restores
-        this.syncPendingSales().catch(console.error);
+        // Automatically sync pending sales when connection restores (only if logged in)
+        if (localStorage.getItem('auth_token')) {
+          this.syncPendingSales().catch(console.error);
+        }
       });
 
       window.addEventListener('offline', () => {
@@ -33,10 +35,15 @@ class OfflineSyncService {
         this.notifyListeners();
       });
 
-      // Periodic check according to configured interval if online
+      // Periodic check according to configured interval if online and authenticated
       setInterval(() => {
         this.refreshPendingCount();
-        if (this.isOnlineStatus && this.pendingCountCache > 0 && !this.isSyncingNow) {
+        if (
+          this.isOnlineStatus &&
+          this.pendingCountCache > 0 &&
+          !this.isSyncingNow &&
+          Boolean(localStorage.getItem('auth_token'))
+        ) {
           this.syncPendingSales().catch(console.error);
         }
       }, ENV.OFFLINE_SYNC_INTERVAL_MS);
@@ -123,7 +130,6 @@ class OfflineSyncService {
               discountAmount: i.discountAmount || 0
             })),
             payments: sale.payments,
-            subtotal: sale.subtotal,
             discountAmount: sale.discountAmount,
             taxAmount: sale.taxAmount,
             amountPaid: sale.amountPaid
@@ -142,11 +148,7 @@ class OfflineSyncService {
             }
           }
         } else {
-          // If response didn't contain results array, treat all processed as synced
-          for (const s of pending) {
-            await offlineStorage.markSaleSynced(s.idempotencyKey);
-            syncedCount++;
-          }
+          throw new Error('Unexpected batch sync response format; falling back to individual checkout');
         }
       } catch (batchErr: any) {
         // Fallback to sequential individual checkout sync if batch endpoint failed

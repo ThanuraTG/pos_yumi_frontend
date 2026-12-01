@@ -4,6 +4,7 @@ import { Button } from '../common/Button';
 import { useCartStore } from '../../stores/useCartStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { formatLKR } from '../../utils/currency';
+import { formatLocalDate } from '../../utils/date';
 import { apiClient } from '../../services/api.client';
 import { offlineStorage } from '../../services/offline/offlineStorage';
 import { offlineSyncService } from '../../services/offline/offlineSync.service';
@@ -61,8 +62,15 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'PharmaSys Retail Pharmacy';
   const pharmacyPhone = settings.PHARMACY_PHONE || ENV.PHARMACY_PHONE || '+94 11 234 5678';
 
-  // Payment method: Removed LankaPay QR, Store Credit (Khata), Split Tender per user requirement
-  const [tenderMethod, setTenderMethod] = useState<'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER'>('CASH');
+  // Payment method: filtered by PAYMENT_*_ENABLED settings
+  const enabledPaymentMethods = [
+    ...(settings.PAYMENT_CASH_ENABLED !== 'false' ? [{ id: 'CASH', label: 'Cash', icon: Banknote }] : []),
+    ...(settings.PAYMENT_CARD_ENABLED !== 'false' ? [{ id: 'CREDIT_CARD', label: 'Card', icon: CreditCard }] : []),
+    ...(settings.PAYMENT_BANK_TRANSFER_ENABLED !== 'false' ? [{ id: 'BANK_TRANSFER', label: 'Bank Transfer', icon: Building2 }] : [])
+  ];
+  const [tenderMethod, setTenderMethod] = useState<'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER'>(
+    (enabledPaymentMethods[0]?.id as 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER') || 'CASH'
+  );
 
   const [amountReceived, setAmountReceived] = useState<string>(grandTotal.toString());
   const [referenceCode, setReferenceCode] = useState<string>('');
@@ -96,6 +104,9 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   // Update amountReceived when grandTotal changes or modal opens
   useEffect(() => {
     if (isOpen) {
+      if (!enabledPaymentMethods.some((m) => m.id === tenderMethod) && enabledPaymentMethods.length > 0) {
+        setTenderMethod(enabledPaymentMethods[0].id as 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER');
+      }
       setAmountReceived(grandTotal.toString());
       setErrorMessage(null);
       setSearchQuery('');
@@ -198,8 +209,9 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
     }
   };
 
+  const maxDiscountThreshold = Number(settings.MAX_CASHIER_DISCOUNT_PERCENT || 10);
   const discountPercent = subtotal > 0 ? ((subtotal - (grandTotal - taxAmount)) / subtotal) * 100 : 0;
-  const isHighDiscount = discountPercent > 10;
+  const isHighDiscount = discountPercent > maxDiscountThreshold;
 
   const receivedNum = parseFloat(amountReceived) || 0;
   const changeDue = Math.max(0, receivedNum - grandTotal);
@@ -209,9 +221,18 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (isHighDiscount && !managerPin) {
-      setErrorMessage('Discounts exceeding 10% require a Manager Override PIN per compliance.');
-      return;
+    if (isHighDiscount) {
+      if (!managerPin) {
+        setErrorMessage(`Discounts exceeding ${maxDiscountThreshold}% require a Manager Override PIN per compliance.`);
+        return;
+      }
+      try {
+        await apiClient.post('/auth/verify-manager-pin', { pin: managerPin });
+      } catch (pinErr: any) {
+        const msg = pinErr.response?.data?.message || 'Invalid Manager Override PIN. Authorization failed.';
+        setErrorMessage(Array.isArray(msg) ? msg.join(', ') : msg);
+        return;
+      }
     }
 
     if (tenderMethod === 'CASH' && receivedNum < grandTotal) {
@@ -255,7 +276,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
 
     const processOfflineCheckout = async () => {
       const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
+      const dateStr = formatLocalDate(now).replace(/-/g, '');
       const randStr = Math.floor(1000 + Math.random() * 9000);
       const offlineInvoiceNumber = `OFFLINE-INV-${dateStr}-${randStr}`;
 
@@ -346,7 +367,8 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
       });
 
       for (const it of items) {
-        await offlineStorage.deductBatchStock(String(it.batchId), it.quantity);
+        const deductionQty = it.quantity * (it.baseUnitFactor || 1);
+        await offlineStorage.deductBatchStock(String(it.batchId), deductionQty);
       }
 
       await offlineSyncService.refreshPendingCount();
@@ -380,7 +402,8 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         payments: paymentsPayload,
         amountPaid: totalPaid,
         discountAmount: invoiceDiscountAmount || 0,
-        taxAmount: taxAmount || 0
+        taxAmount: taxAmount || 0,
+        managerPin: isHighDiscount ? managerPin : undefined
       };
 
       const invoice: any = await apiClient.post('/sales/checkout', payload);
@@ -435,7 +458,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
             .filter(Boolean)
             .join('\n');
 
-          await apiClient.post('/notifications/whatsapp/send-custom', {
+          const waRes: any = await apiClient.post('/notifications/whatsapp/send-custom', {
             phone: targetPhone,
             customerId: customerId || undefined,
             templateName: 'invoice_receipt_share',
@@ -443,9 +466,13 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
             isTransactional: true
           });
 
-          invoice.isEbillSent = true;
-          invoice.ebillRecipient = targetPhone;
-          toast.success(`E-Bill dispatched to WhatsApp (${targetPhone})!`);
+          if (waRes?.success === false || waRes?.status === 'FAILED') {
+            toast.error(`Invoice created, but WhatsApp e-bill failed: ${waRes?.errorMessage || waRes?.message || 'Check connection'}`);
+          } else {
+            invoice.isEbillSent = true;
+            invoice.ebillRecipient = targetPhone;
+            toast.success(`E-Bill dispatched to WhatsApp (${targetPhone})!`);
+          }
         } catch (waErr: any) {
           console.warn('WhatsApp e-bill dispatch warning:', waErr);
           toast.error(`Invoice created, but WhatsApp e-bill failed: ${waErr.message || 'Check connection'}`);
@@ -782,12 +809,8 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Select Payment Method:
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'CASH', label: 'Cash', icon: Banknote },
-              { id: 'CREDIT_CARD', label: 'Card', icon: CreditCard },
-              { id: 'BANK_TRANSFER', label: 'Bank Transfer', icon: Building2 }
-            ].map(({ id, label, icon: Icon }) => (
+          <div className={`grid gap-2 ${enabledPaymentMethods.length === 1 ? 'grid-cols-1' : enabledPaymentMethods.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {enabledPaymentMethods.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -937,7 +960,7 @@ export const PosPaymentModal: React.FC<PosPaymentModalProps> = ({
         {isHighDiscount && (
           <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl space-y-2">
             <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
-              High Discount Detected ({discountPercent.toFixed(1)}% &gt; 10% threshold). Supervisor
+              High Discount Detected ({discountPercent.toFixed(1)}% &gt; {maxDiscountThreshold}% threshold). Supervisor
               authorization PIN required:
             </p>
             <input

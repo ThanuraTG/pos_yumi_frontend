@@ -5,6 +5,7 @@ import { apiClient } from '../../services/api.client';
 import { formatLKR } from '../../utils/currency';
 import { formatDate } from '../../utils/date';
 import { useCartStore } from '../../stores/useCartStore';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { toast } from '../../stores/useToastStore';
 
 interface GlobalSearchModalProps {
@@ -18,6 +19,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const addItem = useCartStore((s) => s.addItem);
+  const user = useAuthStore((s) => s.user);
+  const canCreateSale = Boolean(
+    user?.roles?.includes('SUPER_ADMIN') || user?.permissions?.includes('sales.create')
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -57,11 +62,25 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
   if (!isOpen) return null;
 
   const handleAddToCartAndGo = (med: any) => {
-    if (!med.batches || med.batches.length === 0) {
+    if (!canCreateSale) {
+      toast.error('Permission denied: sales.create required to dispense items.');
+      return;
+    }
+    const now = new Date();
+    const validBatches = (med.batches || [])
+      .filter(
+        (b: any) =>
+          (b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') &&
+          Number(b.quantityOnHand) > 0 &&
+          new Date(b.expiryDate) > now
+      )
+      .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
+
+    if (validBatches.length === 0) {
       toast.warning(`No active stock batches found for ${med.brandName}`, 'Stock Unavailable');
       return;
     }
-    const fefoBatch = med.batches[0];
+    const fefoBatch = validBatches[0];
     addItem({
       medicineId: med.id,
       medicineName: med.name,
@@ -74,6 +93,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
       prescriptionRequired: med.prescriptionRequired,
       unitName: med.baseUnit || 'Unit',
       baseUnitFactor: 1,
+      baseUnitPrice: Number(fefoBatch.sellingPrice),
+      availableUnits: med.units || [],
       unitPrice: Number(fefoBatch.sellingPrice),
       unitCost: Number(fefoBatch.costPrice),
       discountPercentage: 0
@@ -185,14 +206,16 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
                         </p>
                       </div>
                     )}
-                    <button
-                      onClick={() => handleAddToCartAndGo(med)}
-                      disabled={!earliestBatch || totalStock <= 0}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
-                    >
-                      <span>Dispense</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    {canCreateSale && (
+                      <button
+                        onClick={() => handleAddToCartAndGo(med)}
+                        disabled={!earliestBatch || totalStock <= 0}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
+                      >
+                        <span>Dispense</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

@@ -109,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
       label: 'Dashboard',
       path: '/dashboard',
       icon: LayoutDashboard,
-      perm: 'dashboard.view'
+      perm: 'sales.view_all,reports.view_sales,medicines.view'
     },
     {
       label: 'Medicines',
@@ -129,18 +129,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
       label: 'Batches & Stock',
       path: '/inventory/batches',
       icon: Layers,
-      perm: 'inventory.view',
+      perm: 'batches.view',
       subItems: [
         {
           label: 'Expiry Watch',
           path: '/inventory/expiry-watch',
           icon: AlertTriangle,
-          perm: 'inventory.view'
+          perm: 'batches.view'
         }
       ]
     },
     {
-      label: 'Prescriptions ',
+      label: 'Prescriptions',
       path: '/prescriptions',
       icon: FileText,
       perm: 'prescriptions.view'
@@ -155,15 +155,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
       label: 'Invoices',
       path: '/sales/invoices',
       icon: Receipt,
-      perm: 'sales.view_all',
-      subItems: [
-        {
-          label: 'Cash Sessions',
-          path: '/finance/cash-sessions',
-          icon: DollarSign,
-          perm: 'cash_register.open_close'
-        }
-      ]
+      perm: 'sales.view_all'
+    },
+    {
+      label: 'Cash Sessions',
+      path: '/finance/cash-sessions',
+      icon: DollarSign,
+      perm: 'cash_register.open_close'
     },
     {
       label: 'Customers',
@@ -238,34 +236,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
           return (
             <Can key={item.path} do={item.perm}>
               <div>
-                <NavLink
-                  to={item.path}
-                  end={hasSub ? true : false}
-                  className={({ isActive }) =>
-                    `flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                      isActive
-                        ? item.highlight
-                          ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/30'
-                          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-semibold'
-                        : isParentActive && !item.highlight
-                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50/50 dark:bg-emerald-950/20'
-                        : item.highlight
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`
-                  }
-                  title={isCollapsed ? item.label : undefined}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <item.icon className="w-5 h-5 flex-shrink-0" />
-                    {!isCollapsed && <span className="truncate">{item.label}</span>}
-                  </div>
+                <div className="flex items-center gap-1">
+                  <NavLink
+                    to={item.path}
+                    end={hasSub ? true : false}
+                    className={({ isActive }) =>
+                      `flex-1 flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all min-w-0 ${
+                        isActive
+                          ? item.highlight
+                            ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/30'
+                            : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-semibold'
+                          : isParentActive && !item.highlight
+                          ? 'text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50/50 dark:bg-emerald-950/20'
+                          : item.highlight
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`
+                    }
+                    title={isCollapsed ? item.label : undefined}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <item.icon className="w-5 h-5 flex-shrink-0" />
+                      {!isCollapsed && <span className="truncate">{item.label}</span>}
+                    </div>
+                  </NavLink>
 
                   {!isCollapsed && hasSub && (
                     <button
                       type="button"
                       onClick={(e) => toggleSubmenu(item.path, e)}
-                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                      className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                       title={isSubOpen ? 'Collapse sub-menu' : 'Expand sub-menu'}
                     >
                       {isSubOpen ? (
@@ -275,7 +275,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
                       )}
                     </button>
                   )}
-                </NavLink>
+                </div>
 
                 {/* Sub-items rendering */}
                 {hasSub && !isCollapsed && isSubOpen && (
@@ -334,10 +334,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
           <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shadow-xs">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate leading-tight">
-                {user?.fullName || 'System Administrator'}
+                {user?.fullName || 'Staff User'}
               </p>
               <p className="text-[11px] text-slate-400 font-semibold truncate uppercase tracking-wider mt-0.5">
-                {user?.roles?.[0] || 'SUPER_ADMIN'}
+                {user?.roles?.[0] || 'STAFF'}
               </p>
             </div>
             <button

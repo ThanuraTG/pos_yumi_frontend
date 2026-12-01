@@ -50,8 +50,13 @@ instance.interceptors.response.use(
     const originalRequest = error.config;
 
     if (error.response?.status === 401 && !originalRequest?._retry) {
+      const reqUrl = originalRequest?.url || '';
+      if (reqUrl.includes('/auth/verify-manager-pin') || reqUrl.includes('/auth/change-password')) {
+        return Promise.reject(error);
+      }
+
       // Do not try to refresh if the request was to login or refresh itself
-      if (originalRequest?.url?.includes('/auth/login') || originalRequest?.url?.includes('/auth/refresh')) {
+      if (reqUrl.includes('/auth/login') || reqUrl.includes('/auth/refresh')) {
         useAuthStore.getState().logout();
         if (window.location.pathname !== '/login') {
           window.location.href = '/login';
@@ -114,8 +119,12 @@ instance.interceptors.response.use(
       }
     }
 
-    const message = error.response?.data?.message || error.message || 'An unexpected error occurred';
-    return Promise.reject(new Error(message));
+    const rawMsg = error.response?.data?.message || error.message || 'An unexpected error occurred';
+    const message = Array.isArray(rawMsg) ? rawMsg.join(', ') : rawMsg;
+    const customError: any = new Error(message);
+    customError.response = error.response;
+    customError.status = error.response?.status;
+    return Promise.reject(customError);
   }
 );
 

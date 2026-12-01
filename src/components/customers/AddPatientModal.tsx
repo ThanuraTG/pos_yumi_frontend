@@ -93,6 +93,7 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
       await apiClient.post(`/customers/${targetCustId}/patients`, {
         fullName: fullName.trim(),
         age: age ? parseInt(age, 10) : undefined,
+        dob: dob || undefined,
         gender,
         knownAllergies: knownAllergies.trim() || undefined,
         chronicConditions: combined || undefined
@@ -102,6 +103,7 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
       onSuccess();
       onClose();
       // Reset
+      setCustomerId('');
       setFullName('');
       setDob('');
       setAge('');

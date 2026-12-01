@@ -54,10 +54,15 @@ export const SettleCreditModal: React.FC<SettleCreditModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      const combinedNotes = [
+        reference ? `Ref: ${reference}` : null,
+        notes ? notes : null
+      ].filter(Boolean).join(' - ');
+
       await apiClient.post(`/customers/${customer.id}/settle-credit`, {
         amount: payVal,
         paymentMethod,
-        notes: notes || undefined
+        notes: combinedNotes || undefined
       });
 
       toast.success(`Successfully settled ${formatLKR(payVal)} of credit for ${customer.name}!`);

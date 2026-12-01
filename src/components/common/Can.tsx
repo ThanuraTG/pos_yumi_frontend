@@ -15,7 +15,10 @@ export const Can: React.FC<CanProps> = ({ do: permission, fallback = null, child
     return <>{children}</>;
   }
 
-  const hasAccess = user.permissions?.includes(permission);
+  if (!permission) return <>{children}</>;
+
+  const permList = permission.split(',').map((p) => p.trim());
+  const hasAccess = permList.some((p) => user.permissions?.includes(p));
   return hasAccess ? <>{children}</> : <>{fallback}</>;
 };
 

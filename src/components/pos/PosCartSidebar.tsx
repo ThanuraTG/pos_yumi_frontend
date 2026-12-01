@@ -186,6 +186,26 @@ export const PosCartSidebar: React.FC<PosCartSidebarProps> = ({
                     <div className="flex items-center gap-1.5 text-[10px] pt-0.5">
                       <span className="text-slate-400">Unit:</span>
                       <div className="flex flex-wrap gap-1">
+                        {!packagingUnits.some((u) => Number(u.baseUnitFactor) === 1 && !u.id) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItemUnit(
+                                item.cartItemId,
+                                !item.unitId && (item.baseUnitFactor || 1) === 1 ? item.unitName : 'Base Unit',
+                                1,
+                                undefined
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded font-semibold transition-all ${
+                              !item.unitId && (item.baseUnitFactor || 1) === 1
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            Base Unit (x1)
+                          </button>
+                        )}
                         {packagingUnits.map((u) => (
                           <button
                             key={u.id}
@@ -353,16 +373,16 @@ export const PosCartSidebar: React.FC<PosCartSidebarProps> = ({
             className="w-full py-3.5 text-base font-bold shadow-xl shadow-emerald-600/20 gap-2"
           >
             <CreditCard className="w-5 h-5" />
-            <span>Tender & Pay (F8 / Enter)</span>
+            <span>Tender & Pay (F8)</span>
           </Button>
         </div>
       </div>
 
-      {/* Held Carts Recall Modal (F4) */}
+      {/* Held Carts Recall Modal */}
       <Modal
         isOpen={isRecallModalOpen}
         onClose={() => setIsRecallModalOpen(false)}
-        title="Recall Suspended / Parked Bills (F4)"
+        title="Recall Suspended / Parked Bills"
         maxWidth="sm"
       >
         <div className="space-y-3">
@@ -372,7 +392,8 @@ export const PosCartSidebar: React.FC<PosCartSidebarProps> = ({
           <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
             {heldCarts.map((h) => {
               const totalItems = h.items.reduce((sum, i) => sum + i.quantity, 0);
-              const estTotal = h.items.reduce((sum, i) => sum + i.lineTotal, 0);
+              const itemsSub = h.items.reduce((sum, i) => sum + i.lineTotal, 0);
+              const estTotal = Math.max(0, itemsSub - Number(h.invoiceDiscountAmount || 0)) + Number(h.taxAmount || 0);
 
               return (
                 <div

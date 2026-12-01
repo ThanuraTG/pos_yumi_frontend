@@ -35,7 +35,7 @@ export const LoginPage: React.FC = () => {
       });
 
       setAuth(response.user, response.accessToken, response.refreshToken);
-      navigate('/pos');
+      navigate('/');
     } catch (err: any) {
       setError(err.message || 'Login failed. Please verify credentials.');
     } finally {

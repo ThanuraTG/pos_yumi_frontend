@@ -19,6 +19,7 @@ import { Input } from '../common/Input';
 import { Badge } from '../common/Badge';
 import { apiClient } from '../../services/api.client';
 import { toast } from '../../stores/useToastStore';
+import { confirmModal } from '../../stores/useConfirmStore';
 import { Link } from 'react-router-dom';
 import { ENV } from '../../config/env';
 
@@ -320,8 +321,15 @@ export const ManufacturersSuppliersModal: React.FC<ManufacturersSuppliersModalPr
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Delete manufacturer "${m.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmModal({
+                                  title: 'Delete Manufacturer',
+                                  message: `Are you sure you want to delete manufacturer "${m.name}"?`,
+                                  confirmText: 'Delete Manufacturer',
+                                  cancelText: 'Cancel',
+                                  type: 'danger'
+                                });
+                                if (confirmed) {
                                   deleteMfgMutation.mutate(m.id);
                                 }
                               }}

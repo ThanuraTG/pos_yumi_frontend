@@ -21,6 +21,7 @@ import {
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { toast } from '../../stores/useToastStore';
+import { confirmModal } from '../../stores/useConfirmStore';
 
 export const UnitManagementTab: React.FC = () => {
   const queryClient = useQueryClient();
@@ -352,8 +353,15 @@ export const UnitManagementTab: React.FC = () => {
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Delete selling unit "${u.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmModal({
+                                  title: 'Delete Selling Unit',
+                                  message: `Are you sure you want to delete selling unit "${u.name}"?`,
+                                  confirmText: 'Delete Unit',
+                                  cancelText: 'Cancel',
+                                  type: 'danger'
+                                });
+                                if (confirmed) {
                                   deleteSellingMutation.mutate(u.id);
                                 }
                               }}
@@ -458,8 +466,15 @@ export const UnitManagementTab: React.FC = () => {
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Delete purchase unit "${u.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmModal({
+                                  title: 'Delete Purchase Unit',
+                                  message: `Are you sure you want to delete purchase unit "${u.name}"?`,
+                                  confirmText: 'Delete Unit',
+                                  cancelText: 'Cancel',
+                                  type: 'danger'
+                                });
+                                if (confirmed) {
                                   deletePurchaseMutation.mutate(u.id);
                                 }
                               }}
@@ -501,7 +516,7 @@ export const UnitManagementTab: React.FC = () => {
             </div>
 
             {/* Interactive Playground Inputs */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 p-4 bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   1. Purchase Unit
@@ -553,6 +568,19 @@ export const UnitManagementTab: React.FC = () => {
                   min="1"
                   value={calcPurchaseQty}
                   onChange={(e) => setCalcPurchaseQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  5. Dispensed / Sold Quantity
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={calcSaleQty}
+                  onChange={(e) => setCalcSaleQty(Math.max(0, parseInt(e.target.value, 10) || 0))}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:ring-2 focus:ring-emerald-500"
                 />
               </div>

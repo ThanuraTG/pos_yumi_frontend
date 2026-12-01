@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   Thermometer,
   FileText,
+  DollarSign,
   Image as ImageIcon
 } from 'lucide-react';
 import { apiClient } from '../../services/api.client';
@@ -27,15 +28,17 @@ import { classificationService } from '../../services/classification.service';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { Modal } from '../common/Modal';
+import { formatLocalDate } from '../../utils/date';
+import { ENV } from '../../config/env';
 
 interface AddMedicineModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
-  categories: any[];
-  generics: any[];
-  manufacturers: any[];
-  suppliers: any[];
+  onSuccess: (newMedicine?: any) => void;
+  categories?: any[];
+  generics?: any[];
+  manufacturers?: any[];
+  suppliers?: any[];
   editingMedicine?: any;
 }
 
@@ -76,6 +79,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   const [conversionFactor, setConversionFactor] = useState<number>(100);
   const [sellingUnit, setSellingUnit] = useState('Tablet');
   const [route, setRoute] = useState('Oral');
+  const [purchasePrice, setPurchasePrice] = useState<string>('');
+  const [sellingPrice, setSellingPrice] = useState<string>('');
 
   // Section 3: Regulatory, Storage & Clinical
   const [prescriptionRequired, setPrescriptionRequired] = useState(false);
@@ -99,13 +104,41 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
 
   const queryClient = useQueryClient();
 
+  // Self-fetching metadata fallbacks if not supplied by parent
+  const { data: fetchedCategories = [] } = useQuery({
+    queryKey: ['medicines-meta-categories'],
+    queryFn: async () => (await apiClient.get('/medicines/meta/categories')) || [],
+    enabled: isOpen && (!categories || categories.length === 0)
+  });
+  const { data: fetchedGenerics = [] } = useQuery({
+    queryKey: ['medicines-meta-generics'],
+    queryFn: async () => (await apiClient.get('/medicines/meta/generics')) || [],
+    enabled: isOpen && (!generics || generics.length === 0)
+  });
+  const { data: fetchedManufacturers = [] } = useQuery({
+    queryKey: ['medicines-meta-manufacturers'],
+    queryFn: async () => (await apiClient.get('/medicines/meta/manufacturers')) || [],
+    enabled: isOpen && (!manufacturers || manufacturers.length === 0)
+  });
+  const { data: fetchedSuppliers = [] } = useQuery({
+    queryKey: ['medicines-meta-suppliers'],
+    queryFn: async () => (await apiClient.get('/medicines/meta/suppliers')) || [],
+    enabled: isOpen && (!suppliers || suppliers.length === 0)
+  });
+
+  const effectiveCategories = (categories && categories.length > 0) ? categories : fetchedCategories;
+  const effectiveGenerics = (generics && generics.length > 0) ? generics : fetchedGenerics;
+  const effectiveManufacturers = (manufacturers && manufacturers.length > 0) ? manufacturers : fetchedManufacturers;
+  const effectiveSuppliers = (suppliers && suppliers.length > 0) ? suppliers : fetchedSuppliers;
+
   // Load Classification Metadata
   const { data: masterMeta } = useQuery({
     queryKey: ['classification-meta'],
-    queryFn: () => classificationService.getAllMasterMeta()
+    queryFn: () => classificationService.getAllMasterMeta(),
+    enabled: isOpen
   });
 
-  const availableCategories = masterMeta?.categories?.length ? masterMeta.categories : categories;
+  const availableCategories = masterMeta?.categories?.length ? masterMeta.categories : effectiveCategories;
   const availableSubcategories = (masterMeta?.subcategories || []).filter(
     (s: any) => !categoryId || s.categoryId === categoryId
   );
@@ -131,14 +164,14 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
       setDosageForm(editingMedicine.dosageForm || 'TABLET');
       setDosageFormId(editingMedicine.dosageFormId ? String(editingMedicine.dosageFormId) : '');
       setComposition(editingMedicine.composition || '');
-      setPackSize(editingMedicine.packSize || '10 Tablets');
+      setPackSize(editingMedicine.packSize || '');
       setBaseUnit(editingMedicine.baseUnit || 'TABLET');
       setPurchaseUnit(editingMedicine.purchaseUnit || 'Box');
 
       if (editingMedicine.packaging && editingMedicine.packaging.length > 0) {
-        setPurchaseUnit(editingMedicine.packaging[0].purchaseUnitName || 'Box');
+        setPurchaseUnit(editingMedicine.packaging[0].purchaseUnitName || editingMedicine.packaging[0].purchaseUnit || editingMedicine.purchaseUnit || 'Box');
         setConversionFactor(Number(editingMedicine.packaging[0].conversionFactor) || 100);
-        setSellingUnit(editingMedicine.packaging[0].sellingUnitName || 'Tablet');
+        setSellingUnit(editingMedicine.packaging[0].sellingUnitName || editingMedicine.packaging[0].sellingUnit || editingMedicine.sellingUnit || 'Tablet');
       } else {
         setConversionFactor(100);
         setSellingUnit(editingMedicine.baseUnit || 'Tablet');
@@ -150,6 +183,19 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
       setIsNarcotic(Boolean(editingMedicine.isNarcotic));
       setDescription(editingMedicine.description || '');
       setNotes(editingMedicine.notes || '');
+
+      setPurchasePrice(
+        editingMedicine.purchasePrice !== undefined && editingMedicine.purchasePrice !== null
+          ? String(editingMedicine.purchasePrice)
+          : editingMedicine.costPrice
+          ? String(editingMedicine.costPrice)
+          : ''
+      );
+      setSellingPrice(
+        editingMedicine.sellingPrice !== undefined && editingMedicine.sellingPrice !== null
+          ? String(editingMedicine.sellingPrice)
+          : ''
+      );
 
       setImageUrl(editingMedicine.imageUrl || '');
       setIsActive(editingMedicine.isActive !== undefined ? editingMedicine.isActive : true);
@@ -172,11 +218,11 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
     setGenericId('');
     setSupplierId('');
 
-    setStrength('500mg');
+    setStrength('');
     setDosageForm('TABLET');
     setDosageFormId('');
     setComposition('');
-    setPackSize('10 Tablets');
+    setPackSize('');
     setBaseUnit('TABLET');
     setPurchaseUnit('Box');
     setConversionFactor(100);
@@ -188,6 +234,9 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
     setStorageCondition('Store below 25°C in a dry place');
     setDescription('');
     setNotes('');
+
+    setPurchasePrice('');
+    setSellingPrice('');
 
     setImageUrl('');
     setIsActive(true);
@@ -231,7 +280,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
           allowDecimals: quickAllowDecimals
         });
         await queryClient.invalidateQueries({ queryKey: ['classification-meta'] });
-        setBaseUnit(res.name);
+        setBaseUnit(res.name.toUpperCase());
         setSellingUnit(res.name);
       }
       setQuickCreateType(null);
@@ -249,7 +298,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         setSkuCode(res.skuCode);
       }
     } catch {
-      const datePart = new Date().toISOString().slice(0, 7).replace('-', '');
+      const datePart = formatLocalDate(new Date()).slice(0, 7).replace('-', '');
       const randomSeq = Math.floor(1000 + Math.random() * 9000);
       setSkuCode(`MED-${datePart}-${randomSeq}`);
     }
@@ -304,6 +353,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         packSize: packSize.trim() || undefined,
         baseUnit,
         route,
+        purchasePrice: purchasePrice && !isNaN(parseFloat(purchasePrice)) ? parseFloat(purchasePrice) : undefined,
+        sellingPrice: sellingPrice && !isNaN(parseFloat(sellingPrice)) ? parseFloat(sellingPrice) : undefined,
         storageCondition: storageCondition.trim() || undefined,
         prescriptionRequired,
         isNarcotic,
@@ -314,13 +365,16 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         isActive
       };
 
+      let savedMed: any = null;
       if (editingMedicine) {
-        await apiClient.patch(`/medicines/${editingMedicine.id}`, payload);
+        const res: any = await apiClient.patch(`/medicines/${editingMedicine.id}`, payload);
+        savedMed = res?.data || res;
       } else {
-        await apiClient.post('/medicines', payload);
+        const res: any = await apiClient.post('/medicines', payload);
+        savedMed = res?.data || res;
       }
 
-      onSuccess();
+      onSuccess(savedMed);
       if (andAddAnother) {
         resetFields();
         handleAutoGenerateSku();
@@ -523,7 +577,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="">-- Select Manufacturer --</option>
-                    {manufacturers.map((m: any) => (
+                    {effectiveManufacturers.map((m: any) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
                       </option>
@@ -542,7 +596,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="">-- Select Supplier (Optional) --</option>
-                    {suppliers.map((s: any) => (
+                    {effectiveSuppliers.map((s: any) => (
                       <option key={s.id} value={s.id}>
                         {s.name} {s.phone ? `(${s.phone})` : ''}
                       </option>
@@ -676,6 +730,18 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                       <option value="AMPOULE">Ampoule</option>
                       <option value="SACHET">Sachet</option>
                       <option value="PIECE">Piece</option>
+                      {availableSellingUnits
+                        .filter(
+                          (u: any) =>
+                            !['TABLET', 'CAPSULE', 'BOTTLE', 'TUBE', 'VIAL', 'AMPOULE', 'SACHET', 'PIECE'].includes(
+                              String(u.name || '').toUpperCase()
+                            )
+                        )
+                        .map((u: any) => (
+                          <option key={u.id} value={u.name.toUpperCase()}>
+                            {u.name}
+                          </option>
+                        ))}
                     </select>
                   </div>
 
@@ -693,6 +759,16 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                       <option value="Pack">Pack</option>
                       <option value="Strip">Strip</option>
                       <option value="Bottle">Bottle</option>
+                      {availableSellingUnits
+                        .filter(
+                          (u: any) =>
+                            !['BOX', 'CARTON', 'PACK', 'STRIP', 'BOTTLE'].includes(String(u.name || '').toUpperCase())
+                        )
+                        .map((u: any) => (
+                          <option key={u.id} value={u.name}>
+                            {u.name}
+                          </option>
+                        ))}
                     </select>
                   </div>
 
@@ -708,6 +784,37 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                 <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl text-emerald-800 dark:text-emerald-300 text-xs font-mono">
                   Conversion Rule: 1 {purchaseUnit} = {conversionFactor} {baseUnit}s
                 </div>
+              </div>
+
+              {/* Standard Reference Pricing */}
+              <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/60 space-y-3">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <DollarSign className="w-4 h-4 text-emerald-600" />
+                  <span>Standard Reference Pricing ({ENV.DEFAULT_CURRENCY})</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label={`Standard Cost Price / Purchase Cost (${ENV.DEFAULT_CURRENCY})`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="e.g. 85.50"
+                    value={purchasePrice}
+                    onChange={(e) => setPurchasePrice(e.target.value)}
+                  />
+                  <Input
+                    label={`Standard Retail Price / Selling Price (${ENV.DEFAULT_CURRENCY})`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="e.g. 110.00"
+                    value={sellingPrice}
+                    onChange={(e) => setSellingPrice(e.target.value)}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Sets the default Cost Price for Purchase Orders and GRNs. You can still adjust the exact unit cost on each individual supplier invoice.
+                </p>
               </div>
             </div>
           )}

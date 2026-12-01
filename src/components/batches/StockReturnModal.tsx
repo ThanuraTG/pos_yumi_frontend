@@ -37,14 +37,17 @@ export const StockReturnModal: React.FC<StockReturnModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (batch) {
-      setSelectedBatchId(batch.id?.toString());
-      setReturnQuantity(batch.quantityOnHand?.toString() || '1');
-    } else if (batches.length > 0 && !selectedBatchId) {
-      setSelectedBatchId(batches[0].id?.toString());
-      setReturnQuantity(batches[0].quantityOnHand?.toString() || '1');
+    if (isOpen) {
+      if (batch) {
+        setSelectedBatchId(batch.id?.toString());
+        setReturnQuantity(batch.quantityOnHand?.toString() || '1');
+      } else if (batches.length > 0) {
+        setSelectedBatchId(batches[0].id?.toString());
+        setReturnQuantity(batches[0].quantityOnHand?.toString() || '1');
+      }
+      setCustomNotes('');
     }
-  }, [batch, batches]);
+  }, [isOpen, batch, batches]);
 
   const activeBatch = batches.find((b) => b.id?.toString() === selectedBatchId?.toString()) || batch;
   const currentAvailable = Number(activeBatch?.quantityOnHand || 0);

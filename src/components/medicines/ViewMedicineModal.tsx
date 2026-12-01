@@ -176,11 +176,11 @@ export const ViewMedicineModal: React.FC<ViewMedicineModalProps> = ({
               <div><span className="text-slate-400">Primary Supplier:</span> <strong className="text-slate-900 dark:text-white">{medicine.supplier?.name || '-'}</strong></div>
               <div><span className="text-slate-400">Base Dispensing Unit:</span> <strong className="text-slate-900 dark:text-white">{medicine.baseUnit}</strong></div>
               <div><span className="text-slate-400">Pack Presentation:</span> <strong className="text-slate-900 dark:text-white">{medicine.packSize || '-'}</strong></div>
-              <div><span className="text-slate-400">Purchase Package:</span> <strong className="text-slate-900 dark:text-white">{medicine.purchaseUnit || medicine.packaging?.[0]?.purchaseUnit || 'Box'}</strong></div>
-              <div><span className="text-slate-400">Dispensing Unit:</span> <strong className="text-slate-900 dark:text-white">{medicine.packaging?.[0]?.sellingUnit || medicine.baseUnit}</strong></div>
+              <div><span className="text-slate-400">Purchase Package:</span> <strong className="text-slate-900 dark:text-white">{medicine.purchaseUnit || medicine.packaging?.[0]?.purchaseUnitName || medicine.packaging?.[0]?.purchaseUnit || 'Box'}</strong></div>
+              <div><span className="text-slate-400">Dispensing Unit:</span> <strong className="text-slate-900 dark:text-white">{medicine.packaging?.[0]?.sellingUnitName || medicine.packaging?.[0]?.sellingUnit || medicine.baseUnit}</strong></div>
               {medicine.packaging?.[0] && (
                 <div className="col-span-2 p-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40 rounded-xl text-emerald-800 dark:text-emerald-300 font-mono text-[11px]">
-                  Packaging Conversion: 1 {medicine.packaging[0].purchaseUnit} = {typeof medicine.packaging[0].conversionFactor === 'object' ? String(medicine.packaging[0].conversionFactor?.toNumber?.() ?? medicine.packaging[0].conversionFactor?.d?.[0] ?? 1) : medicine.packaging[0].conversionFactor} {medicine.packaging[0].sellingUnit || medicine.baseUnit}s
+                  Packaging Conversion: 1 {medicine.packaging[0].purchaseUnitName || medicine.packaging[0].purchaseUnit || 'Box'} = {typeof medicine.packaging[0].conversionFactor === 'object' ? String(medicine.packaging[0].conversionFactor?.toNumber?.() ?? medicine.packaging[0].conversionFactor?.d?.[0] ?? 1) : medicine.packaging[0].conversionFactor} {medicine.packaging[0].sellingUnitName || medicine.packaging[0].sellingUnit || medicine.baseUnit}s
                 </div>
               )}
             </div>

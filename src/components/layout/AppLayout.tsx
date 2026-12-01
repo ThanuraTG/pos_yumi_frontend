@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { apiClient } from '../../services/api.client';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { useCashSessionStore } from '../../stores/useCashSessionStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { CashSession } from '../../types';
@@ -17,10 +18,18 @@ export const AppLayout: React.FC = () => {
   useEffect(() => {
     useSettingsStore.getState().loadSettings();
 
-    apiClient
-      .get<CashSession>('/cash-sessions/active')
-      .then((data) => setActiveSession(data))
-      .catch(() => setActiveSession(null));
+    const user = useAuthStore.getState().user;
+    const canAccessCashSessions = Boolean(
+      user?.roles?.includes('SUPER_ADMIN') ||
+      user?.permissions?.includes('cash_register.open_close')
+    );
+
+    if (canAccessCashSessions) {
+      apiClient
+        .get<CashSession>('/cash-sessions/active')
+        .then((data) => setActiveSession(data))
+        .catch(() => setActiveSession(null));
+    }
   }, [setActiveSession]);
 
   return (

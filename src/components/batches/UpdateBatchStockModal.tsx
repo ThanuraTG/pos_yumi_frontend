@@ -63,8 +63,8 @@ export const UpdateBatchStockModal: React.FC<UpdateBatchStockModalProps> = ({
       setNotes('');
 
       setRackLocation(batch.rackLocation || batch.medicine?.rackLocation || '');
-      setWarehouseLocation(batch.medicine?.warehouseLocation || '');
-      setStorageCondition(batch.medicine?.storageCondition || 'Store below 25°C (Cool & Dry Place)');
+      setWarehouseLocation(batch.warehouseLocation || batch.medicine?.warehouseLocation || '');
+      setStorageCondition(batch.storageCondition || batch.medicine?.storageCondition || 'Store below 25°C (Cool & Dry Place)');
 
       setCostPrice(batch.costPrice !== undefined ? String(batch.costPrice) : '');
       setSellingPrice(batch.sellingPrice !== undefined ? String(batch.sellingPrice) : '');
@@ -80,7 +80,7 @@ export const UpdateBatchStockModal: React.FC<UpdateBatchStockModalProps> = ({
   if (!batch) return null;
 
   const currentQty = Number(batch.quantityOnHand || 0);
-  const enteredQty = parseFloat(quantityOnHand) || 0;
+  const enteredQty = isNaN(parseFloat(quantityOnHand)) ? 0 : parseFloat(quantityOnHand);
   const qtyDiff = enteredQty - currentQty;
 
   const parsedCost = parseFloat(costPrice) || 0;
@@ -90,8 +90,12 @@ export const UpdateBatchStockModal: React.FC<UpdateBatchStockModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enteredQty < 0) {
-      toast.warning('Quantity on hand cannot be negative.');
+    if (isNaN(parseFloat(quantityOnHand)) || enteredQty < 0) {
+      toast.warning('Quantity on hand must be a valid non-negative number.');
+      return;
+    }
+    if (parsedCost < 0 || parsedRetail < 0) {
+      toast.warning('Cost price and selling price cannot be negative.');
       return;
     }
     if (!expiryDate) {
@@ -315,11 +319,23 @@ export const UpdateBatchStockModal: React.FC<UpdateBatchStockModalProps> = ({
                   className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 >
                   <option value="Store below 25°C (Cool & Dry Place)">Store below 25°C (Cool & Dry Place)</option>
+                  <option value="Room Temperature (15°C - 25°C)">Room Temperature (15°C - 25°C)</option>
                   <option value="Refrigerated (2°C - 8°C Cold Chain)">Refrigerated (2°C - 8°C Cold Chain)</option>
                   <option value="Store below 30°C">Store below 30°C</option>
                   <option value="Store below 20°C (Air Conditioned)">Store below 20°C (Air Conditioned)</option>
                   <option value="Protect from Direct Sunlight & Moisture">Protect from Direct Sunlight & Moisture</option>
                   <option value="Frozen (-20°C)">Frozen (-20°C)</option>
+                  {storageCondition && ![
+                    'Store below 25°C (Cool & Dry Place)',
+                    'Room Temperature (15°C - 25°C)',
+                    'Refrigerated (2°C - 8°C Cold Chain)',
+                    'Store below 30°C',
+                    'Store below 20°C (Air Conditioned)',
+                    'Protect from Direct Sunlight & Moisture',
+                    'Frozen (-20°C)'
+                  ].includes(storageCondition) && (
+                    <option value={storageCondition}>{storageCondition}</option>
+                  )}
                 </select>
               </div>
             </div>

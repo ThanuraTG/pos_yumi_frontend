@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { User } from '../types';
+import { ENV } from '../config/env';
 
 interface AuthStore {
   user: User | null;
@@ -11,8 +12,19 @@ interface AuthStore {
   logout: () => void;
 }
 
+const getInitialUser = (): User | null => {
+  try {
+    const raw = localStorage.getItem('auth_user');
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.error('Failed to parse auth_user from localStorage', e);
+    localStorage.removeItem('auth_user');
+    return null;
+  }
+};
+
 export const useAuthStore = create<AuthStore>((set) => ({
-  user: JSON.parse(localStorage.getItem('auth_user') || 'null'),
+  user: getInitialUser(),
   accessToken: localStorage.getItem('auth_token') || null,
   refreshToken: localStorage.getItem('auth_refresh_token') || null,
   isAuthenticated: !!localStorage.getItem('auth_token'),
@@ -44,6 +56,22 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
 
   logout: () => {
+    const currentRefreshToken = localStorage.getItem('auth_refresh_token');
+    const currentAccessToken = localStorage.getItem('auth_token');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (currentAccessToken) {
+        headers.Authorization = `Bearer ${currentAccessToken}`;
+      }
+      fetch(`${ENV.API_BASE_URL}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify(currentRefreshToken ? { refreshToken: currentRefreshToken } : {})
+      }).catch(() => {});
+    } catch {
+      // ignore network error on logout
+    }
     localStorage.removeItem('auth_user');
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_refresh_token');

@@ -242,7 +242,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               { id: 'OVERVIEW', label: 'Clinical & Family Patients', icon: HeartPulse, count: patients.length },
               { id: 'PURCHASES', label: 'Purchase History', icon: ShoppingBag, count: sales.length },
               { id: 'MEDICINES', label: 'Medicine History', icon: Pill, count: dispensedMedicines.length },
-              { id: 'PRESCRIPTIONS', label: 'Prescriptions', icon: FileText, count: customer.patients?.reduce((a: number, p: any) => a + (p.prescriptions?.length || 0), 0) },
+              { id: 'PRESCRIPTIONS', label: 'Prescriptions', icon: FileText, count: (customer?.patients || []).reduce((a: number, p: any) => a + (p.prescriptions?.length || 0), 0) },
               { id: 'WHATSAPP', label: 'WhatsApp Refills', icon: MessageSquare, count: notificationLogs.length }
             ].map((tab) => {
               const Icon = tab.icon;
