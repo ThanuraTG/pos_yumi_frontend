@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Pill,
   CheckCircle2,
   AlertCircle,
   Phone,
@@ -17,6 +16,7 @@ import {
   Building,
   UserPlus
 } from 'lucide-react';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { SRI_LANKA_DISTRICTS, SRI_LANKA_LOCATIONS } from '../utils/sriLankaLocations';
 import { formatLocalDate } from '../utils/date';
 import { apiClient } from '../services/api.client';
@@ -235,8 +235,8 @@ export const CustomerSelfRegisterPage: React.FC = () => {
       <div className="max-w-xl w-full mx-auto space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 mb-1">
-            <Pill className="w-8 h-8" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2 shadow-lg shadow-emerald-600/15 mb-1">
+            <BrandLogo className="w-full h-full" alt={pharmacyName} />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {pharmacyName}
@@ -264,8 +264,8 @@ export const CustomerSelfRegisterPage: React.FC = () => {
 
             {/* Official Member ID Card */}
             <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-5 rounded-2xl shadow-lg space-y-4 text-left relative overflow-hidden">
-              <div className="absolute right-[-20px] top-[-20px] opacity-10">
-                <Pill className="w-36 h-36" />
+              <div className="absolute right-[-16px] top-[-16px] opacity-15">
+                <BrandLogo className="w-32 h-32" alt={pharmacyName} />
               </div>
               <div className="flex justify-between items-start">
                 <div>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <clipPath id="pharmacy-cross-left">
+      <rect x="0" y="0" width="48.2" height="100" />
+    </clipPath>
+    <clipPath id="pharmacy-cross-right">
+      <rect x="51.8" y="0" width="48.2" height="100" />
+    </clipPath>
+  </defs>
+
+  <!-- Left Half (Royal Blue) -->
+  <path
+    d="M31 11 A8 8 0 0 1 39 3 L61 3 A8 8 0 0 1 69 11 L69 31 L89 31 A8 8 0 0 1 97 39 L97 61 A8 8 0 0 1 89 69 L69 69 L69 89 A8 8 0 0 1 61 97 L39 97 A8 8 0 0 1 31 89 L31 69 L11 69 A8 8 0 0 1 3 61 L3 39 A8 8 0 0 1 11 31 L31 31 Z"
+    fill="#0038A8"
+    clip-path="url(#pharmacy-cross-left)"
+  />
+
+  <!-- Right Half (Vibrant Green) -->
+  <path
+    d="M31 11 A8 8 0 0 1 39 3 L61 3 A8 8 0 0 1 69 11 L69 31 L89 31 A8 8 0 0 1 97 39 L97 61 A8 8 0 0 1 89 69 L69 69 L69 89 A8 8 0 0 1 61 97 L39 97 A8 8 0 0 1 31 89 L31 69 L11 69 A8 8 0 0 1 3 61 L3 39 A8 8 0 0 1 11 31 L31 31 Z"
+    fill="#00B127"
+    clip-path="url(#pharmacy-cross-right)"
+  />
+
+  <!-- White Capsule Outline -->
+  <rect
+    x="19"
+    y="36"
+    width="62"
+    height="28"
+    rx="14"
+    ry="14"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="4.2"
+  />
+
+  <!-- Center Vertical White Divider -->
+  <rect x="48.2" y="3" width="3.6" height="94" fill="#FFFFFF" />
+</svg>

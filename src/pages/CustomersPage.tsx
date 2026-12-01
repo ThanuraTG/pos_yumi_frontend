@@ -46,6 +46,7 @@ import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { QrCode } from '../components/common/QrCode';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { SRI_LANKA_DISTRICTS, SRI_LANKA_LOCATIONS } from '../utils/sriLankaLocations';
 
 // Modals
@@ -1383,8 +1384,8 @@ export const CustomersPage: React.FC = () => {
             {/* Printable Counter Display Canvas */}
             <div className="p-6 bg-white text-slate-900 border-2 border-slate-900 rounded-3xl shadow-md space-y-4 max-w-sm mx-auto print:border-none print:shadow-none">
               <div className="space-y-1">
-                <div className="inline-flex p-2 rounded-xl bg-emerald-600 text-white mb-1">
-                  <Pill className="w-6 h-6" />
+                <div className="inline-flex w-12 h-12 p-1.5 rounded-xl bg-white border border-slate-200 shadow-xs mb-1 items-center justify-center">
+                  <BrandLogo className="w-full h-full" alt={ENV.APP_NAME} />
                 </div>
                 <h2 className="text-xl font-black uppercase tracking-tight">
                   {useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || `${ENV.APP_NAME} Healthcare`}
