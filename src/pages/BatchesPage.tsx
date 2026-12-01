@@ -43,6 +43,7 @@ import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 
 import { AddBatchModal } from '../components/batches/AddBatchModal';
 import { UpdateBatchStockModal } from '../components/batches/UpdateBatchStockModal';
@@ -111,6 +112,12 @@ export const BatchesPage: React.FC = () => {
     }
   });
 
+  // Overall batches for pharmacy-wide inventory KPIs
+  const { data: allBatches = [], refetch: refetchAllBatches } = useQuery({
+    queryKey: ['batches-all'],
+    queryFn: async () => (await apiClient.get('/batches')) || []
+  });
+
   // 2. Fetch Medicines Catalog (for dropdowns & reorder thresholds)
   const { data: medicinesData } = useQuery({
     queryKey: ['medicines-for-batches'],
@@ -153,11 +160,12 @@ export const BatchesPage: React.FC = () => {
   // For each medicine, the active batch with stock > 0 that has earliest expiryDate is FEFO #1
   const fefoPriorityBatchIds = useMemo(() => {
     const medEarliestMap = new Map<string, { batchId: string; expiry: number }>();
+    const currentTime = Date.now();
     batches.forEach((b: any) => {
-      if (b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0) {
+      if ((b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') && Number(b.quantityOnHand) > 0) {
         const expTime = new Date(b.expiryDate).getTime();
         const medId = b.medicineId?.toString();
-        if (medId && expTime > now.getTime()) {
+        if (medId && expTime > currentTime) {
           const current = medEarliestMap.get(medId);
           if (!current || expTime < current.expiry) {
             medEarliestMap.set(medId, { batchId: b.id.toString(), expiry: expTime });
@@ -168,10 +176,12 @@ export const BatchesPage: React.FC = () => {
     return new Set(Array.from(medEarliestMap.values()).map((v) => v.batchId));
   }, [batches]);
 
-  // Aggregate stock per medicine for Automatic Low Stock Notifications
+  // Aggregate active, non-expired sellable stock per medicine for Automatic Low Stock Notifications
   const lowStockAlertItems = useMemo(() => {
     const stockMap = new Map<string, number>();
-    batches.forEach((b: any) => {
+    const currentMs = Date.now();
+    allBatches.forEach((b: any) => {
+      if (b.status !== 'ACTIVE' || new Date(b.expiryDate).getTime() <= currentMs) return;
       const medId = b.medicineId?.toString();
       if (medId) {
         const cur = stockMap.get(medId) || 0;
@@ -204,7 +214,7 @@ export const BatchesPage: React.FC = () => {
     });
 
     return alerts.sort((a, b) => b.shortfall - a.shortfall);
-  }, [batches, medicines]);
+  }, [allBatches, medicines]);
 
   // Filter batches for table
   const filteredBatches = useMemo(() => {
@@ -228,13 +238,13 @@ export const BatchesPage: React.FC = () => {
   }, [batches, search, activeTab, expirySubFilter]);
 
   // General Metrics
-  const totalStockUnits = batches.reduce((acc: number, b: any) => acc + Number(b.quantityOnHand || 0), 0);
-  const nearExpiryCount = batches.filter((b: any) => {
+  const totalStockUnits = allBatches.reduce((acc: number, b: any) => acc + Number(b.quantityOnHand || 0), 0);
+  const nearExpiryCount = allBatches.filter((b: any) => {
     const exp = new Date(b.expiryDate);
     const diffDays = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 3600 * 24));
     return diffDays > 0 && diffDays <= 60 && b.status === 'ACTIVE';
   }).length;
-  const expiredLotsCount = batches.filter((b: any) => {
+  const expiredLotsCount = allBatches.filter((b: any) => {
     const exp = new Date(b.expiryDate);
     return exp <= now || b.status === 'EXPIRED';
   }).length;
@@ -248,6 +258,7 @@ export const BatchesPage: React.FC = () => {
       setQuarantineModalBatch(null);
       setQuarantineReason('');
       refetchBatches();
+      refetchAllBatches();
       toast.success('Batch quarantined successfully');
     } catch (err: any) {
       toast.error(err.message || 'Failed to quarantine batch');
@@ -260,6 +271,11 @@ export const BatchesPage: React.FC = () => {
       toast.warning('Please select a batch and specify counted physical quantity');
       return;
     }
+    const parsedQty = parseFloat(adjPhysicalQty);
+    if (isNaN(parsedQty) || parsedQty < 0) {
+      toast.warning('Physical quantity must be a non-negative number');
+      return;
+    }
     setIsSubmittingAdj(true);
     try {
       await apiClient.post('/inventory/adjustments', {
@@ -268,7 +284,7 @@ export const BatchesPage: React.FC = () => {
         items: [
           {
             batchId: adjBatchId,
-            physicalQuantity: parseFloat(adjPhysicalQty)
+            physicalQuantity: parsedQty
           }
         ]
       });
@@ -277,6 +293,8 @@ export const BatchesPage: React.FC = () => {
       setAdjPhysicalQty('');
       setAdjNotes('');
       refetchAdjustments();
+      refetchBatches();
+      refetchAllBatches();
       toast.success('Stock adjustment submitted for manager approval');
     } catch (err: any) {
       toast.error(err.message || 'Failed to create adjustment');
@@ -286,11 +304,19 @@ export const BatchesPage: React.FC = () => {
   };
 
   const handleApproveAdjustment = async (adjId: string) => {
-    if (!confirm('Approve this stock adjustment and update batch inventory?')) return;
+    const confirmed = await confirmModal({
+      title: 'Approve Stock Adjustment',
+      message: 'Approve this stock adjustment and update batch inventory?\nThis will update batch inventory levels and record a stock movement ledger entry.',
+      confirmText: 'Approve Adjustment',
+      cancelText: 'Cancel',
+      type: 'warning'
+    });
+    if (!confirmed) return;
     try {
       await apiClient.patch(`/inventory/adjustments/${adjId}/approve`, {});
       refetchAdjustments();
       refetchBatches();
+      refetchAllBatches();
       toast.success('Stock adjustment approved and stock updated successfully');
     } catch (err: any) {
       toast.error(err.message || 'Failed to approve adjustment');
@@ -1255,6 +1281,7 @@ export const BatchesPage: React.FC = () => {
         medicines={medicines}
         onSuccess={() => {
           refetchBatches();
+          refetchAllBatches();
         }}
       />
 
@@ -1268,6 +1295,7 @@ export const BatchesPage: React.FC = () => {
         batch={stockModalBatch}
         onSuccess={() => {
           refetchBatches();
+          refetchAllBatches();
         }}
       />
 
@@ -1282,6 +1310,7 @@ export const BatchesPage: React.FC = () => {
         batches={batches}
         onSuccess={() => {
           refetchBatches();
+          refetchAllBatches();
         }}
       />
 
@@ -1296,6 +1325,7 @@ export const BatchesPage: React.FC = () => {
         batches={batches}
         onSuccess={() => {
           refetchBatches();
+          refetchAllBatches();
         }}
       />
 

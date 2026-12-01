@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PosCatalogGrid } from '../components/pos/PosCatalogGrid';
 import { PosCartSidebar } from '../components/pos/PosCartSidebar';
@@ -18,6 +18,7 @@ import { useCartStore } from '../stores/useCartStore';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useCashSessionStore } from '../stores/useCashSessionStore';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { formatLKR } from '../utils/currency';
@@ -95,7 +96,7 @@ export const PosTerminalPage: React.FC = () => {
   // 2. Barcode scanner listener & auto-cart dispatcher
   const lastScanRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
 
-  const handleBarcodeScan = async (scannedCode: string) => {
+  const handleBarcodeScan = useCallback(async (scannedCode: string) => {
     const cleanCode = scannedCode.trim();
     if (!cleanCode) return;
 
@@ -161,7 +162,12 @@ export const PosTerminalPage: React.FC = () => {
     // 4. Find valid active FEFO batch
     const currentDate = new Date();
     const validBatches = (matchedMed.batches || [])
-      .filter((b: any) => b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0 && new Date(b.expiryDate) > currentDate)
+      .filter(
+        (b: any) =>
+          (b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') &&
+          Number(b.quantityOnHand) > 0 &&
+          new Date(b.expiryDate) > currentDate
+      )
       .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
     if (validBatches.length === 0) {
@@ -221,7 +227,7 @@ export const PosTerminalPage: React.FC = () => {
 
     // 7. Clear search bar so it is ready for next item
     setSearchQuery('');
-  };
+  }, [medicines, searchQuery, isOnline]);
 
   useBarcodeScanner({
     onScan: handleBarcodeScan
@@ -307,14 +313,24 @@ export const PosTerminalPage: React.FC = () => {
     F8: () => {
       if (items.length > 0) setIsPaymentModalOpen(true);
     },
-    Escape: () => {
-      if (isPaymentModalOpen) setIsPaymentModalOpen(false);
+    Escape: async () => {
+      if (isOfflineSyncModalOpen) setIsOfflineSyncModalOpen(false);
+      else if (isPaymentModalOpen) setIsPaymentModalOpen(false);
       else if (isReceiptModalOpen) setIsReceiptModalOpen(false);
       else if (isCustomerModalOpen) setIsCustomerModalOpen(false);
       else if (isReprintModalOpen) setIsReprintModalOpen(false);
       else if (isSalesReturnModalOpen) setIsSalesReturnModalOpen(false);
       else if (isDailyClosingModalOpen) setIsDailyClosingModalOpen(false);
-      else if (items.length > 0 && confirm('Clear active cart?')) clearCart();
+      else if (items.length > 0) {
+        const confirmed = await confirmModal({
+          title: 'Clear Active Cart',
+          message: 'Are you sure you want to clear all items from the current cart?',
+          confirmText: 'Clear Cart',
+          cancelText: 'Cancel',
+          type: 'warning'
+        });
+        if (confirmed) clearCart();
+      }
     }
   });
 
@@ -361,7 +377,11 @@ export const PosTerminalPage: React.FC = () => {
   }, []);
 
   const handleOpenFloatSubmit = async () => {
-    const floatAmount = parseFloat(openingFloatInput) || 0;
+    const floatAmount = parseFloat(openingFloatInput);
+    if (isNaN(floatAmount) || floatAmount < 0) {
+      toast.warning('Please enter a valid non-negative opening float amount.');
+      return;
+    }
     try {
       const session: any = await apiClient.post('/cash-sessions/open', {
         openingFloat: floatAmount
@@ -370,6 +390,12 @@ export const PosTerminalPage: React.FC = () => {
       offlineStorage.saveOfflineSession(session).catch(console.error);
       setIsOpenFloatModalOpen(false);
     } catch (err: any) {
+      const httpStatus = err?.response?.status;
+      if (httpStatus && httpStatus >= 400 && httpStatus < 500) {
+        toast.error(err.message || 'Permission or validation error opening register float');
+        return;
+      }
+
       try {
         const active: any = await apiClient.get('/cash-sessions/active');
         if (active && active.status === 'OPEN') {
@@ -378,23 +404,25 @@ export const PosTerminalPage: React.FC = () => {
           setIsOpenFloatModalOpen(false);
           return;
         }
-      } catch (syncErr) {
-        // Fallback to offline session creation
-        console.warn('Network unavailable. Starting offline cash drawer session...');
-        const user = useAuthStore.getState().user;
-        const offlineSession = {
-          id: `offline-sess-${Date.now()}`,
-          userId: user?.id || '1',
-          openingFloat: floatAmount,
-          status: 'OPEN',
-          notes: 'Offline Register Session',
-          openedAt: new Date().toISOString()
-        };
-        setActiveSession(offlineSession as any);
-        await offlineStorage.saveOfflineSession(offlineSession);
-        setIsOpenFloatModalOpen(false);
-        toast.info('Offline register float opened');
-        return;
+      } catch (syncErr: any) {
+        const isNetworkDown = !navigator.onLine || !syncErr?.response;
+        if (isNetworkDown) {
+          console.warn('Network unavailable. Starting offline cash drawer session...');
+          const user = useAuthStore.getState().user;
+          const offlineSession = {
+            id: `offline-sess-${Date.now()}`,
+            userId: user?.id || '1',
+            openingFloat: floatAmount,
+            status: 'OPEN',
+            notes: 'Offline Register Session',
+            openedAt: new Date().toISOString()
+          };
+          setActiveSession(offlineSession as any);
+          await offlineStorage.saveOfflineSession(offlineSession);
+          setIsOpenFloatModalOpen(false);
+          toast.info('Offline register float opened');
+          return;
+        }
       }
       toast.error(err.message || 'Failed to open register float');
     }
@@ -427,10 +455,14 @@ export const PosTerminalPage: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <span className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 rounded-lg text-xs font-bold border border-emerald-300 dark:border-emerald-700">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Register #01: {activeSession?.status || 'OPEN'}</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[11px] ml-1">
-              (Float: {formatLKR(activeSession?.openingFloat || 5000)})
+            <span>
+              Register #01: {activeSession ? activeSession.status || 'OPEN' : 'NOT OPEN'}
             </span>
+            {activeSession && (
+              <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[11px] ml-1">
+                (Float: {formatLKR(activeSession.openingFloat || 0)})
+              </span>
+            )}
           </span>
 
           <button

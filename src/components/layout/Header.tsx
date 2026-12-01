@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Sun, Moon, LogOut, Menu, Search, AlertTriangle, Clock, Calendar, User, Settings, Wifi, WifiOff, RefreshCw } from 'lucide-react';
+import { Sun, Moon, LogOut, Menu, Search, AlertTriangle, Clock, Calendar, User, Settings, Wifi, WifiOff, RefreshCw, Key } from 'lucide-react';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { confirmModal } from '../../stores/useConfirmStore';
@@ -10,6 +10,8 @@ import { ENV } from '../../config/env';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { OfflineSyncModal } from '../pos/OfflineSyncModal';
+import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { Can } from '../common/Can';
 import { useOfflineSync } from '../../services/offline/offlineSync.service';
 import { apiClient } from '../../services/api.client';
 
@@ -23,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
   const { user, logout } = useAuthStore();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [isOfflineModalOpen, setIsOfflineModalOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [currentDateTime, setCurrentDateTime] = useState(new Date());
@@ -53,14 +56,16 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
     weekday: 'short',
     day: '2-digit',
     month: 'short',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: ENV.DEFAULT_TIMEZONE
   });
 
   const formattedTime = currentDateTime.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: true
+    hour12: true,
+    timeZone: ENV.DEFAULT_TIMEZONE
   });
 
   // Global Ctrl+K / Cmd+K keyboard shortcut
@@ -75,9 +80,21 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Low stock alert query
+  // Low stock alert query (only poll if user has reports.view_inventory privilege)
+  const canViewInventory = Boolean(
+    user?.roles?.includes('SUPER_ADMIN') ||
+    user?.permissions?.includes('reports.view_inventory')
+  );
+
+  const canViewReports = Boolean(
+    user?.roles?.includes('SUPER_ADMIN') ||
+    user?.permissions?.includes('reports.view_inventory') ||
+    user?.permissions?.includes('reports.view_sales')
+  );
+
   const { data: lowStockData } = useQuery({
     queryKey: ['header-low-stock'],
+    enabled: canViewInventory,
     queryFn: async () => {
       try {
         return await apiClient.get('/reports/low-stock');
@@ -88,7 +105,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
     refetchInterval: 1000 * 60 // Refresh every minute
   });
 
-  const lowStockCount = lowStockData?.items?.length || 0;
+  const lowStockCount = canViewInventory ? (lowStockData?.items?.length || 0) : 0;
 
   const handleLogout = async () => {
     setIsProfileOpen(false);
@@ -134,7 +151,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
           {/* Low Stock Pill (DOC-03 Line 44) */}
           {lowStockCount > 0 && (
             <Link
-              to="/reports"
+              to={canViewReports ? '/reports' : '/inventory/batches'}
               className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all shadow-sm"
               title="Click to view Low Stock Reorder Alerts"
             >
@@ -248,30 +265,45 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
               <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 py-2 z-50">
                 <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-700/60">
                   <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
-                    {user?.fullName || 'System Administrator'}
+                    {user?.fullName || 'Staff User'}
                   </p>
-                  <p className="text-xs text-slate-400 truncate">{user?.email || ENV.DEFAULT_ADMIN_EMAIL}</p>
+                  <p className="text-xs text-slate-400 truncate">{user?.email || 'user@pharmasys.lk'}</p>
                   <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 uppercase tracking-wider">
-                    {user?.roles?.[0] || 'SUPER_ADMIN'}
+                    {user?.roles?.[0] || 'STAFF'}
                   </span>
                 </div>
                 <div className="py-1">
-                  <Link
-                    to="/admin/staff"
-                    onClick={() => setIsProfileOpen(false)}
-                    className="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                  <Can do="users.manage">
+                    <Link
+                      to="/admin/staff"
+                      onClick={() => setIsProfileOpen(false)}
+                      className="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                    >
+                      <User className="w-4 h-4 text-slate-400" />
+                      <span>Staff & Roles</span>
+                    </Link>
+                  </Can>
+                  <Can do="settings.manage">
+                    <Link
+                      to="/admin/settings"
+                      onClick={() => setIsProfileOpen(false)}
+                      className="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                    >
+                      <Settings className="w-4 h-4 text-slate-400" />
+                      <span>System Settings</span>
+                    </Link>
+                  </Can>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      setIsChangePasswordOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 text-left transition-colors"
                   >
-                    <User className="w-4 h-4 text-slate-400" />
-                    <span>Staff & Roles</span>
-                  </Link>
-                  <Link
-                    to="/admin/settings"
-                    onClick={() => setIsProfileOpen(false)}
-                    className="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50"
-                  >
-                    <Settings className="w-4 h-4 text-slate-400" />
-                    <span>System Settings</span>
-                  </Link>
+                    <Key className="w-4 h-4 text-slate-400" />
+                    <span>Change Password</span>
+                  </button>
                 </div>
                 <div className="pt-1 border-t border-slate-100 dark:border-slate-700/60">
                   <button
@@ -290,6 +322,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, isCollapsed }) 
 
       {/* Global Quick Search Overlay Modal */}
       <GlobalSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+
+      {/* Change Password Modal */}
+      <ChangePasswordModal isOpen={isChangePasswordOpen} onClose={() => setIsChangePasswordOpen(false)} />
 
       {/* Global Offline Status & Sync Modal */}
       <OfflineSyncModal isOpen={isOfflineModalOpen} onClose={() => setIsOfflineModalOpen(false)} />

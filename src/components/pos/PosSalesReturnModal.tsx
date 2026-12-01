@@ -6,6 +6,7 @@ import { formatLKR } from '../../utils/currency';
 import { formatDateTime } from '../../utils/date';
 import { RotateCcw, Search, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { toast } from '../../stores/useToastStore';
+import { ENV } from '../../config/env';
 
 interface PosSalesReturnModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
   onReturnComplete
 }) => {
   const [invoiceSearchQuery, setInvoiceSearchQuery] = useState('');
+  const [invoiceSearchResults, setInvoiceSearchResults] = useState<any[]>([]);
   const [foundInvoice, setFoundInvoice] = useState<any>(null);
   const [isSearching, setIsSearching] = useState(false);
 
@@ -31,6 +33,36 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
   const [managerPin, setManagerPin] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const getReturnedQtyForItem = (inv: any, item: any): number => {
+    if (!item) return 0;
+    if (item.returnedQuantity !== undefined) return Number(item.returnedQuantity || 0);
+    if (Array.isArray(item.returnItems)) {
+      return item.returnItems.reduce((acc: number, r: any) => acc + Number(r.returnQuantity ?? r.quantity ?? 0), 0);
+    }
+    if (Array.isArray(inv?.salesReturns)) {
+      return inv.salesReturns
+        .flatMap((sr: any) => sr.returnItems || [])
+        .filter((ri: any) => String(ri.saleItemId) === String(item.id))
+        .reduce((acc: number, ri: any) => acc + Number(ri.returnQuantity ?? ri.quantity ?? 0), 0);
+    }
+    return 0;
+  };
+
+  const selectInvoice = (inv: any) => {
+    setFoundInvoice(inv);
+    if (inv.items && inv.items.length > 0) {
+      const firstReturnable =
+        inv.items.find((it: any) => {
+          const ret = getReturnedQtyForItem(inv, it);
+          return Number(it.quantity || 1) - ret > 0;
+        }) || inv.items[0];
+      setSelectedItemId(String(firstReturnable.id));
+      const returnedQty = getReturnedQtyForItem(inv, firstReturnable);
+      const remaining = Math.max(0, Number(firstReturnable.quantity || 1) - returnedQty);
+      setReturnQuantity(String(remaining > 0 ? Math.min(1, remaining) : 0));
+    }
+  };
+
   const handleSearchInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invoiceSearchQuery.trim()) return;
@@ -38,13 +70,14 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
     try {
       const res: any = await apiClient.get(`/sales/invoices?search=${encodeURIComponent(invoiceSearchQuery.trim())}`);
       const list = res.items || res || [];
-      if (list.length > 0) {
-        setFoundInvoice(list[0]);
-        if (list[0].items && list[0].items.length > 0) {
-          setSelectedItemId(String(list[0].items[0].id));
-        }
-      } else {
+      setInvoiceSearchResults(list);
+      if (list.length === 1) {
+        selectInvoice(list[0]);
+      } else if (list.length === 0) {
+        setFoundInvoice(null);
         toast.warning('Invoice not found. Please check invoice number (e.g. INV-2026-XXXX).');
+      } else {
+        setFoundInvoice(null);
       }
     } catch (err: any) {
       toast.error(err.message || 'Invoice search failed');
@@ -54,9 +87,19 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
   };
 
   const selectedItem = foundInvoice?.items?.find((i: any) => String(i.id) === String(selectedItemId));
-  const maxReturnQty = Number(selectedItem?.quantity || 1);
-  const refundAmount = selectedItem ? (parseFloat(returnQuantity) || 0) * Number(selectedItem.unitPrice || 0) : 0;
-  const isHighRefund = refundAmount > 1000;
+  const alreadyReturnedQty = getReturnedQtyForItem(foundInvoice, selectedItem);
+  const maxReturnQty = Math.max(0, Number(selectedItem?.quantity || 1) - alreadyReturnedQty);
+  const netInvoiceRatio =
+    foundInvoice && Number(foundInvoice.subtotal) > 0
+      ? Number(foundInvoice.grandTotal) / Number(foundInvoice.subtotal)
+      : 1;
+  const effectiveUnitPaid = selectedItem
+    ? (Number(selectedItem.lineTotal ?? Number(selectedItem.quantity) * Number(selectedItem.unitPrice)) /
+        Math.max(0.001, Number(selectedItem.quantity || 1))) *
+      netInvoiceRatio
+    : 0;
+  const refundAmount = Number(((parseFloat(returnQuantity) || 0) * effectiveUnitPaid).toFixed(2));
+  const isHighRefund = refundAmount > ENV.MANAGER_PIN_REFUND_THRESHOLD;
 
   const handleProcessReturn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,9 +114,18 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
       return;
     }
 
-    if (isHighRefund && !managerPin) {
-      toast.warning('Refund amounts exceeding LKR 1,000 require Manager Authorization PIN.');
-      return;
+    if (isHighRefund) {
+      if (!managerPin) {
+        toast.warning(`Refund amounts exceeding ${formatLKR(ENV.MANAGER_PIN_REFUND_THRESHOLD)} require Manager Authorization PIN.`);
+        return;
+      }
+      try {
+        await apiClient.post('/auth/verify-manager-pin', { pin: managerPin });
+      } catch (pinErr: any) {
+        const msg = pinErr.response?.data?.message || 'Invalid Manager Authorization PIN.';
+        toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -82,6 +134,7 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
         saleId: String(foundInvoice.id),
         reason: `${returnReason}${managerPin ? ' (Manager Approved)' : ''}`,
         refundMethod,
+        managerPin: isHighRefund ? managerPin : undefined,
         items: [
           {
             saleItemId: String(selectedItemId),
@@ -118,26 +171,51 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
       <div className="space-y-4 text-xs">
         {/* Step 1: Look up invoice */}
         {!foundInvoice ? (
-          <form onSubmit={handleSearchInvoice} className="space-y-3">
-            <p className="text-slate-500">
-              Enter the customer&apos;s invoice / receipt number to locate purchased items for return & refund:
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="e.g. INV-2026-4921 or customer phone..."
-                value={invoiceSearchQuery}
-                onChange={(e) => setInvoiceSearchQuery(e.target.value)}
-                className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs font-mono"
-                autoFocus
-                required
-              />
-              <Button type="submit" disabled={isSearching} className="gap-1.5">
-                <Search className="w-3.5 h-3.5" />
-                <span>{isSearching ? 'Searching...' : 'Find Invoice'}</span>
-              </Button>
-            </div>
-          </form>
+          <div className="space-y-4">
+            <form onSubmit={handleSearchInvoice} className="space-y-3">
+              <p className="text-slate-500">
+                Enter the customer&apos;s invoice / receipt number to locate purchased items for return & refund:
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="e.g. INV-2026-4921 or customer phone..."
+                  value={invoiceSearchQuery}
+                  onChange={(e) => setInvoiceSearchQuery(e.target.value)}
+                  className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs font-mono"
+                  autoFocus
+                  required
+                />
+                <Button type="submit" disabled={isSearching} className="gap-1.5">
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{isSearching ? 'Searching...' : 'Find Invoice'}</span>
+                </Button>
+              </div>
+            </form>
+
+            {invoiceSearchResults.length > 1 && (
+              <div className="space-y-2 pt-2 border-t">
+                <p className="font-semibold text-slate-700 dark:text-slate-300">
+                  Multiple matching invoices found ({invoiceSearchResults.length}). Select one:
+                </p>
+                <div className="max-h-56 overflow-y-auto space-y-2 border rounded-xl p-2 divide-y dark:divide-slate-800">
+                  {invoiceSearchResults.map((inv: any) => (
+                    <div key={inv.id} className="pt-2 first:pt-0 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold font-mono text-slate-900 dark:text-white">{inv.invoiceNumber}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatDateTime(inv.createdAt)} • {inv.customer?.name || 'Walk-in'} • {formatLKR(inv.grandTotal || inv.totalAmount || inv.finalTotal || 0)}
+                        </p>
+                      </div>
+                      <Button size="sm" onClick={() => selectInvoice(inv)}>
+                        Select
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           /* Step 2: Return details form */
           <form onSubmit={handleProcessReturn} className="space-y-3">
@@ -171,7 +249,10 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
                 onChange={(e) => {
                   setSelectedItemId(e.target.value);
                   const it = foundInvoice.items.find((x: any) => String(x.id) === e.target.value);
-                  if (it) setReturnQuantity(String(it.quantity));
+                  if (it) {
+                    const rem = Math.max(0, Number(it.quantity || 1) - getReturnedQtyForItem(foundInvoice, it));
+                    setReturnQuantity(String(rem));
+                  }
                 }}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-900 border rounded-xl text-xs font-medium"
                 required
@@ -257,12 +338,12 @@ export const PosSalesReturnModal: React.FC<PosSalesReturnModalProps> = ({
               </span>
             </div>
 
-            {/* Manager PIN for high refunds (>1000 LKR) */}
+            {/* Manager PIN for high refunds (> threshold) */}
             {isHighRefund && (
               <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl space-y-1.5">
                 <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  Refund &gt; LKR 1,000.00 requires Manager Authorization PIN:
+                  Refund &gt; {formatLKR(ENV.MANAGER_PIN_REFUND_THRESHOLD)} requires Manager Authorization PIN:
                 </p>
                 <input
                   type="password"

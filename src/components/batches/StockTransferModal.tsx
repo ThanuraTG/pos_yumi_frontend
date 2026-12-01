@@ -37,14 +37,16 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (batch) {
-      setSelectedBatchId(batch.id?.toString());
-      setTargetLocation(batch.rackLocation || '');
-    } else if (batches.length > 0 && !selectedBatchId) {
-      setSelectedBatchId(batches[0].id?.toString());
-      setTargetLocation(batches[0].rackLocation || '');
+    if (isOpen) {
+      if (batch) {
+        setSelectedBatchId(batch.id?.toString());
+        setTargetLocation(batch.rackLocation || '');
+      } else if (batches.length > 0) {
+        setSelectedBatchId(batches[0].id?.toString());
+        setTargetLocation(batches[0].rackLocation || '');
+      }
     }
-  }, [batch, batches]);
+  }, [isOpen, batch, batches]);
 
   const activeBatch = batches.find((b) => b.id?.toString() === selectedBatchId?.toString()) || batch;
 

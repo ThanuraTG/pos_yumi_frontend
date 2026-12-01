@@ -7,6 +7,7 @@ import { formatLKR } from '../../utils/currency';
 import { formatDateTime } from '../../utils/date';
 import { useCashSessionStore } from '../../stores/useCashSessionStore';
 import { toast } from '../../stores/useToastStore';
+import { confirmModal } from '../../stores/useConfirmStore';
 import { Lock, DollarSign, ArrowDownRight, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { ENV } from '../../config/env';
 
@@ -104,21 +105,30 @@ export const PosDailyClosingModal: React.FC<PosDailyClosingModalProps> = ({
       return;
     }
 
-    if (!confirm('Confirm daily cash register closure? This will lock current shift sales and generate final Z-report.')) {
-      return;
-    }
+    const confirmed = await confirmModal({
+      title: 'Daily Register Closure',
+      message: 'Confirm daily cash register closure?\nThis will lock current shift sales, calculate drawer cash variance, and generate the final Z-report.',
+      confirmText: 'Yes, Close Register',
+      cancelText: 'Cancel',
+      type: 'warning'
+    });
+    if (!confirmed) return;
 
     setIsClosing(true);
     try {
       const result: any = await apiClient.post('/cash-sessions/close', {
         countedCash: counted,
-        notes: closureNotes || `Daily shift closure - ${closureNotes}`
+        notes: closureNotes ? `Daily shift closure - ${closureNotes}` : 'Daily shift closure'
       });
 
+      const expectedVal = Number(result.expectedAmount ?? result.expectedCash ?? 0);
+      const countedVal = Number(result.closingAmount ?? result.actualCash ?? counted);
+      const varianceVal = Number(result.variance ?? countedVal - expectedVal);
+
       toast.success(
-        `Register Closed Successfully! Expected: ${formatLKR(result.expectedCash)} | Counted: ${formatLKR(
-          result.actualCash
-        )} | Variance: ${formatLKR(result.variance)}`,
+        `Register Closed Successfully! Expected: ${formatLKR(expectedVal)} | Counted: ${formatLKR(
+          countedVal
+        )} | Variance: ${formatLKR(varianceVal)}`,
         'Register Closed',
         6000
       );
@@ -144,7 +154,9 @@ export const PosDailyClosingModal: React.FC<PosDailyClosingModalProps> = ({
     );
   }
 
-  const expectedCash = Number(session.expectedCash || session.currentCashInDrawer || session.openingFloat || 0);
+  const expectedCash = Number(
+    session.currentDrawerCash ?? session.expectedAmount ?? session.expectedCash ?? session.currentCashInDrawer ?? session.openingFloat ?? 0
+  );
   const countedNum = parseFloat(countedTotal) || 0;
   const variance = countedNum - expectedCash;
 
@@ -204,7 +216,7 @@ export const PosDailyClosingModal: React.FC<PosDailyClosingModalProps> = ({
                 <div>Opening Float: <strong>{formatLKR(session.openingFloat)}</strong></div>
                 <div>Cash Sales: <strong className="text-emerald-600">{formatLKR(session.totalCashSales || 0)}</strong></div>
                 <div>Card Sales: <strong>{formatLKR(session.totalCardSales || 0)}</strong></div>
-                <div>Drops to Safe: <strong className="text-rose-500">-{formatLKR(session.totalDrops || 0)}</strong></div>
+                <div>Drops / Expenses: <strong className="text-rose-500">-{formatLKR(session.totalExpenses ?? session.totalDrops ?? 0)}</strong></div>
               </div>
             </div>
 

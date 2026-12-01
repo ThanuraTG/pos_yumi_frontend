@@ -10,12 +10,17 @@ export const formatDate = (
 ): string => {
   if (!dateString) return '-';
   const d = new Date(dateString);
-  return d.toLocaleDateString(locale, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone
-  });
+  if (isNaN(d.getTime())) return '-';
+  try {
+    return d.toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone
+    });
+  } catch {
+    return '-';
+  }
 };
 
 /**
@@ -28,14 +33,30 @@ export const formatDateTime = (
 ): string => {
   if (!dateString) return '-';
   const d = new Date(dateString);
-  return d.toLocaleString(locale, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone
-  });
+  if (isNaN(d.getTime())) return '-';
+  try {
+    return d.toLocaleString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone
+    });
+  } catch {
+    return '-';
+  }
+};
+
+/**
+ * Formats a Date object to YYYY-MM-DD in local time without UTC offset drift
+ */
+export const formatLocalDate = (date: Date = new Date()): string => {
+  if (isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 };
 
 /**

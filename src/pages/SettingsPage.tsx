@@ -131,9 +131,9 @@ export const SettingsPage: React.FC = () => {
     WHATSAPP_CHRONIC_CARE_TEMPLATE: 'Dear {CUSTOMER_NAME}, regular dosage reminder from {PHARMACY_NAME} for your chronic prescription {MEDICINE_NAME}. Take care!',
 
     // WhatsApp API Credentials
-    WHATSAPP_PHONE_NUMBER_ID: '391028475928192',
-    WHATSAPP_API_TOKEN_MASKED: 'EAAG...9xKz',
-    WHATSAPP_WEBHOOK_VERIFY_TOKEN: 'pharma_sys_secure_webhook_token_2026',
+    WHATSAPP_PHONE_NUMBER_ID: '',
+    WHATSAPP_API_TOKEN_MASKED: '',
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: '',
 
     // Security & Data Retention
     BACKUP_AUTO_ENABLED: 'true',
@@ -1412,7 +1412,7 @@ export const SettingsPage: React.FC = () => {
                         {log.entityType} #{log.entityId || 'N/A'}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-400">
-                        {log.ipAddress || '127.0.0.1'}
+                        {log.ipAddress || '-'}
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <Button
@@ -1672,7 +1672,7 @@ export const SettingsPage: React.FC = () => {
                 <span className="text-slate-400">Timestamp:</span> {formatDateTime(inspectAuditItem.createdAt)}
               </div>
               <div>
-                <span className="text-slate-400">IP:</span> {inspectAuditItem.ipAddress || '127.0.0.1'}
+                <span className="text-slate-400">IP:</span> {inspectAuditItem.ipAddress || '-'}
               </div>
               <div>
                 <span className="text-slate-400">Entity ID:</span> #{inspectAuditItem.entityId || 'N/A'}

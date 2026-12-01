@@ -4,6 +4,7 @@ import { Input } from '../common/Input';
 import { apiClient } from '../../services/api.client';
 import { formatLKR } from '../../utils/currency';
 import { toast } from '../../stores/useToastStore';
+import { confirmModal } from '../../stores/useConfirmStore';
 import {
   ClipboardCheck,
   Search,
@@ -65,11 +66,11 @@ export const PhysicalVerificationWorksheet: React.FC<PhysicalVerificationWorkshe
 
   // Calculate items with variance
   const auditedItems = Object.entries(counts)
-    .filter(([_, countVal]) => countVal !== '' && !isNaN(parseFloat(countVal)))
+    .filter(([_, countVal]) => countVal !== '' && !isNaN(parseFloat(countVal)) && parseFloat(countVal) >= 0)
     .map(([batchId, countVal]) => {
       const b = batches.find((x) => x.id.toString() === batchId);
       const systemQty = Number(b?.quantityOnHand || 0);
-      const physicalQty = parseFloat(countVal);
+      const physicalQty = Math.max(0, parseFloat(countVal));
       const variance = physicalQty - systemQty;
       const unitCost = Number(b?.costPrice || 0);
       const costVariance = variance * unitCost;
@@ -92,9 +93,14 @@ export const PhysicalVerificationWorksheet: React.FC<PhysicalVerificationWorkshe
       return;
     }
 
-    if (!confirm(`Submit physical stock verification with ${discrepancyItems.length} variances for manager approval?`)) {
-      return;
-    }
+    const confirmed = await confirmModal({
+      title: 'Submit Physical Stock Verification',
+      message: `Submit physical stock verification with ${discrepancyItems.length} variances for manager approval?\nNet financial variance: ${formatLKR(netFinancialImpact)}.`,
+      confirmText: 'Submit Verification',
+      cancelText: 'Cancel',
+      type: 'warning'
+    });
+    if (!confirmed) return;
 
     setIsSubmitting(true);
     try {

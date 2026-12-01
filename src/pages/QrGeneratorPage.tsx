@@ -34,6 +34,10 @@ import {
 } from '../utils/qrCode';
 
 export const QrGeneratorPage: React.FC = () => {
+  const { settings } = useSettingsStore();
+  const rawPhone = (settings.PHARMACY_PHONE || ENV.PHARMACY_PHONE || '').replace(/\D/g, '') || '94112345678';
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'Pharmacy';
+
   // Input URL State
   const defaultUrl = `${window.location.origin}/register`;
   const [url, setUrl] = useState<string>(defaultUrl);
@@ -72,14 +76,14 @@ export const QrGeneratorPage: React.FC = () => {
     {
       title: 'WhatsApp Customer Hotline',
       description: 'Direct WhatsApp chat for prescription orders',
-      url: 'https://wa.me/94771234567?text=Hello%20PharmaSys%2C%20I%20would%20like%20to%20order%20medicines',
+      url: `https://wa.me/${rawPhone}?text=${encodeURIComponent(`Hello ${pharmacyName}, I would like to order medicines`)}`,
       badge: 'WhatsApp'
     },
     {
-      title: 'Digital Invoices Lookup',
-      description: 'Instant customer invoice and receipt retrieval link',
-      url: `${window.location.origin}/sales/invoices`,
-      badge: 'Invoices'
+      title: 'Patient Online Check-in',
+      description: 'Instant customer registration and prescription check-in',
+      url: `${window.location.origin}/customer/register`,
+      badge: 'Check-in'
     }
   ];
 

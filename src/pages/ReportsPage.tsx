@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
 import { formatLKR } from '../utils/currency';
-import { formatDate, formatDateTime } from '../utils/date';
+import { formatDate, formatDateTime, formatLocalDate } from '../utils/date';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
@@ -62,8 +62,7 @@ export const ReportsPage: React.FC = () => {
   const [salesPeriod, setSalesPeriod] = useState<SalesPeriod>('DAILY');
 
   // Date filters
-  const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = formatLocalDate(new Date());
   const [dateFrom, setDateFrom] = useState(todayStr);
   const [dateTo, setDateTo] = useState(todayStr);
 
@@ -73,22 +72,22 @@ export const ReportsPage: React.FC = () => {
     const d = new Date();
 
     if (period === 'DAILY') {
-      const today = d.toISOString().slice(0, 10);
+      const today = formatLocalDate(d);
       setDateFrom(today);
       setDateTo(today);
     } else if (period === 'WEEKLY') {
       const weekStart = new Date(d);
       weekStart.setDate(d.getDate() - 7);
-      setDateFrom(weekStart.toISOString().slice(0, 10));
-      setDateTo(d.toISOString().slice(0, 10));
+      setDateFrom(formatLocalDate(weekStart));
+      setDateTo(formatLocalDate(d));
     } else if (period === 'MONTHLY') {
       const monthStart = new Date(d.getFullYear(), d.getMonth(), 1);
-      setDateFrom(monthStart.toISOString().slice(0, 10));
-      setDateTo(d.toISOString().slice(0, 10));
+      setDateFrom(formatLocalDate(monthStart));
+      setDateTo(formatLocalDate(d));
     } else if (period === 'ANNUAL') {
       const yearStart = new Date(d.getFullYear(), 0, 1);
-      setDateFrom(yearStart.toISOString().slice(0, 10));
-      setDateTo(d.toISOString().slice(0, 10));
+      setDateFrom(formatLocalDate(yearStart));
+      setDateTo(formatLocalDate(d));
     }
   };
 
@@ -111,7 +110,20 @@ export const ReportsPage: React.FC = () => {
       try {
         return await apiClient.get(`/reports/sales${dateParams}`);
       } catch (e) {
-        return { summary: { totalSales: 0, totalOrders: 0, totalCost: 0, grossProfit: 0, profitMarginPercent: 0, averageOrderValue: 0 }, transactions: [] };
+        return {
+          summary: {
+            totalRevenue: 0,
+            totalSales: 0,
+            totalTransactions: 0,
+            totalOrders: 0,
+            totalDiscounts: 0,
+            totalCost: 0,
+            grossProfit: 0,
+            profitMarginPercent: 0,
+            averageOrderValue: 0
+          },
+          transactions: []
+        };
       }
     }
   });
@@ -132,12 +144,25 @@ export const ReportsPage: React.FC = () => {
   // 3. Stock Asset Valuation & Expiry
   const { data: valuationData, isLoading: valLoading } = useQuery({
     queryKey: ['report-valuation'],
-    enabled: activeTab === 'STOCK',
     queryFn: async () => {
       try {
         return await apiClient.get('/reports/stock-valuation');
       } catch (e) {
-        return { summary: { totalStockValueAtCost: 0, totalStockValueAtRetail: 0, totalExpectedProfit: 0, totalItemsInStock: 0, totalBatchesCount: 0 }, batches: [] };
+        return {
+          summary: {
+            totalValuationAtCost: 0,
+            totalStockValueAtCost: 0,
+            totalValuationAtRetail: 0,
+            totalStockValueAtRetail: 0,
+            totalExpectedProfit: 0,
+            totalUnits: 0,
+            totalItemsInStock: 0,
+            totalBatches: 0,
+            totalBatchesCount: 0
+          },
+          batches: [],
+          items: []
+        };
       }
     }
   });
@@ -160,7 +185,8 @@ export const ReportsPage: React.FC = () => {
     queryFn: async () => {
       try {
         return (await apiClient.get('/reports/expiry?days=90')) || [];
-      } catch (e) {
+      } catch (e: any) {
+        toast.error(e?.message || 'Failed to load expiry report');
         return [];
       }
     }
@@ -169,12 +195,22 @@ export const ReportsPage: React.FC = () => {
   // 4. Purchases Report
   const { data: purchasesData, isLoading: purchasesLoading } = useQuery({
     queryKey: ['report-purchases', dateFrom, dateTo],
-    enabled: activeTab === 'PURCHASES',
     queryFn: async () => {
       try {
         return await apiClient.get(`/reports/purchases${dateParams}`);
       } catch (e) {
-        return { summary: { totalPurchases: 0, totalGrnCount: 0, totalPaid: 0, totalOutstanding: 0 }, grns: [] };
+        return {
+          summary: {
+            totalSpend: 0,
+            totalPurchases: 0,
+            grnCount: 0,
+            totalGrnCount: 0,
+            totalPaid: 0,
+            totalOutstanding: 0
+          },
+          purchases: [],
+          grns: []
+        };
       }
     }
   });
@@ -187,7 +223,15 @@ export const ReportsPage: React.FC = () => {
       try {
         return await apiClient.get(`/reports/sales-returns${dateParams}`);
       } catch (e) {
-        return { summary: { totalReturns: 0, itemsReturned: 0, totalRefunded: 0 }, returns: [] };
+        return {
+          summary: {
+            totalReturns: 0,
+            itemsReturned: 0,
+            totalRefunds: 0,
+            totalRefunded: 0
+          },
+          returns: []
+        };
       }
     }
   });
@@ -212,7 +256,17 @@ export const ReportsPage: React.FC = () => {
       try {
         return await apiClient.get('/reports/customers-summary');
       } catch (e) {
-        return { summary: { totalCustomers: 0, totalOutstandingBalance: 0, topSpendersCount: 0 }, topSpenders: [] };
+        return {
+          summary: {
+            totalCustomers: 0,
+            totalOutstanding: 0,
+            totalOutstandingBalance: 0,
+            topSpendersCount: 0
+          },
+          topSpenders: [],
+          allCustomers: [],
+          customers: []
+        };
       }
     }
   });
@@ -236,8 +290,17 @@ export const ReportsPage: React.FC = () => {
     queryFn: async () => {
       try {
         return await apiClient.get(`/reports/cash-flow${dateParams}`);
-      } catch (e) {
-        return { summary: { totalInflow: 0, totalOutflow: 0, netCashFlow: 0 }, inflows: { salesCash: 0, customerKhataPayments: 0, purchaseRefunds: 0 }, outflows: { supplierPayments: 0, operatingExpenses: 0, salesRefunds: 0 } };
+      } catch (e: any) {
+        toast.error(e?.message || 'Failed to load cash flow report');
+        return {
+          summary: {
+            cashInflows: 0,
+            expensesOutflow: 0,
+            refundsOutflow: 0,
+            totalOutflows: 0,
+            netCashPosition: 0
+          }
+        };
       }
     }
   });
@@ -286,7 +349,8 @@ export const ReportsPage: React.FC = () => {
     queryFn: async () => {
       try {
         return (await apiClient.get(`/reports/regulatory/controlled-drugs${dateParams}`)) || [];
-      } catch (e) {
+      } catch (e: any) {
+        toast.error(e?.message || 'Failed to load controlled drugs register');
         return [];
       }
     }
@@ -335,7 +399,7 @@ export const ReportsPage: React.FC = () => {
     } else if (activeTab === 'STOCK') {
       filename = `StockValuationReport`;
       headers = ['Medicine Name', 'Brand', 'Batch Number', 'Expiry Date', 'QOH', `Unit Cost (${ENV.DEFAULT_CURRENCY})`, `Retail Price (${ENV.DEFAULT_CURRENCY})`, `Valuation Cost (${ENV.DEFAULT_CURRENCY})`, `Valuation Retail (${ENV.DEFAULT_CURRENCY})`];
-      rows = (valuationData?.items || []).map((i: any) => [
+      rows = (valuationData?.batches || valuationData?.items || []).map((i: any) => [
         i.medicineName,
         i.brandName,
         i.batchNumber,
@@ -349,7 +413,7 @@ export const ReportsPage: React.FC = () => {
     } else if (activeTab === 'PURCHASES') {
       filename = `PurchasesReport`;
       headers = ['PO/GRN Number', 'Supplier', 'Invoice Ref', 'Date Received', `Total Amount (${ENV.DEFAULT_CURRENCY})`, `Paid (${ENV.DEFAULT_CURRENCY})`, 'Status'];
-      rows = (purchasesData?.purchases || []).map((p: any) => [
+      rows = (purchasesData?.purchases || purchasesData?.grns || []).map((p: any) => [
         p.purchaseNumber,
         p.supplierName,
         p.supplierInvoiceNo,
@@ -383,21 +447,38 @@ export const ReportsPage: React.FC = () => {
     } else if (activeTab === 'CUSTOMERS_SUPPLIERS') {
       filename = `Customers_Suppliers_Ledger`;
       headers = ['Name', 'Phone', 'Type', `Outstanding Balance (${ENV.DEFAULT_CURRENCY})`, `Total Lifetime Volume (${ENV.DEFAULT_CURRENCY})`];
-      const custRows = (customersData?.allCustomers || []).map((c: any) => [
+      const custRows = (customersData?.allCustomers || customersData?.topSpenders || customersData?.customers || []).map((c: any) => [
         c.name,
         c.phone,
         'CUSTOMER',
-        c.outstandingBalance,
-        c.totalSpend
+        Number(c.outstandingBalance || 0).toFixed(2),
+        Number(c.totalSpend || 0).toFixed(2)
       ]);
       const supRows = (suppliersData?.suppliers || []).map((s: any) => [
         s.name,
         s.phone,
         'SUPPLIER',
-        s.currentBalance,
-        s.totalPurchased
+        Number(s.currentBalance || 0).toFixed(2),
+        Number(s.totalPurchased || 0).toFixed(2)
       ]);
       rows = [...custRows, ...supRows];
+    } else if (activeTab === 'CASH_PAYMENTS') {
+      filename = `CashFlow_Payments_${salesPeriod}`;
+      headers = ['Category / Tender Metric', `Inflow (${ENV.DEFAULT_CURRENCY})`, `Outflow (${ENV.DEFAULT_CURRENCY})`, `Net (${ENV.DEFAULT_CURRENCY})`];
+      const cfSummary = cashFlowData?.summary || {};
+      rows = [
+        ['Cash Inflows (Sales Cash)', cfSummary.cashInflows ?? cfSummary.totalInflow ?? 0, '-', '-'],
+        ['Operating Expenses Outflow', '-', cfSummary.expensesOutflow ?? 0, '-'],
+        ['Cash Refunds Outflow', '-', cfSummary.refundsOutflow ?? 0, '-'],
+        ['Total Cash Outflows', '-', cfSummary.totalOutflows ?? cfSummary.totalOutflow ?? 0, '-'],
+        ['Net Cash Position', '-', '-', cfSummary.netCashPosition ?? cfSummary.netCashFlow ?? 0],
+        ...((paymentsData?.breakdown || []).map((p: any) => [
+          `Payment Mode: ${p.method}`,
+          p.totalAmount || 0,
+          `Count: ${p.count || 0}`,
+          '-'
+        ]))
+      ];
     } else if (activeTab === 'PERFORMANCE_MOVEMENT') {
       filename = `MedicineMovement_StaffPerformance`;
       headers = ['Type', 'Name / Cashier', 'Metric 1', 'Metric 2', 'Metric 3'];
@@ -416,6 +497,19 @@ export const ReportsPage: React.FC = () => {
         `Discounts: ${st.totalDiscounts}`
       ]);
       rows = [...best, ...staff];
+    } else if (activeTab === 'CONTROLLED') {
+      filename = `ControlledDrugsRegister_${salesPeriod}`;
+      headers = ['Date Dispensed', 'Invoice Number', 'Patient / Customer', 'Medicine Name', 'Batch Number', 'Quantity', 'Doctor Name', 'SLMC No'];
+      rows = (controlledDrugsData?.transactions || (Array.isArray(controlledDrugsData) ? controlledDrugsData : [])).map((cd: any) => [
+        formatDateTime(cd.dispensedAt || cd.date || cd.createdAt),
+        cd.invoiceNumber || '-',
+        cd.patientName || cd.customerName || 'Walk-in',
+        cd.medicineName || '-',
+        cd.batchNumber || '-',
+        cd.quantityDispensed ?? cd.quantity ?? 0,
+        cd.doctorName || '-',
+        cd.doctorSlmcNo || '-'
+      ]);
     } else {
       filename = `ReportExport`;
       headers = ['Col1', 'Col2'];
@@ -427,21 +521,24 @@ export const ReportsPage: React.FC = () => {
       return;
     }
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.map((val) => `"${String(val ?? '').replace(/"/g, '""')}"`).join(','))].join(
-        '\n'
-      );
+    const csvContent = [
+      headers.join(','),
+      ...rows.map((e) => e.map((val) => `"${String(val ?? '').replace(/"/g, '""')}"`).join(','))
+    ].join('\n');
+
     const pharmacyPrefix = (useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME)
       .replace(/[^a-zA-Z0-9]/g, '_')
       .replace(/_+/g, '_');
-    const encodedUri = encodeURI(csvContent);
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.href = url;
     link.setAttribute('download', `${pharmacyPrefix}_${filename}_${todayStr}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     toast.success('Report exported to CSV successfully');
   };
 
@@ -476,7 +573,7 @@ export const ReportsPage: React.FC = () => {
   const grossRevenue = salesData?.summary?.totalRevenue || pnlData?.financials?.netRevenue || 0;
   const netProfit = pnlData?.financials?.netProfit || 0;
   const valuationAtCost = valuationData?.summary?.totalValuationAtCost || 0;
-  const totalStockUnits = valuationData?.summary?.totalUnits || 0;
+  const totalStockUnits = valuationData?.summary?.totalUnitsOnHand ?? valuationData?.summary?.totalUnits ?? 0;
   const totalPurchases = purchasesData?.summary?.totalSpend || 0;
 
   return (

@@ -38,6 +38,7 @@ import { BulkImportModal } from '../components/medicines/BulkImportModal';
 import { BrandsGenericsModal } from '../components/medicines/BrandsGenericsModal';
 import { ManufacturersSuppliersModal } from '../components/medicines/ManufacturersSuppliersModal';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 import { ENV } from '../config/env';
 
 export const MedicinesPage: React.FC = () => {
@@ -155,13 +156,14 @@ export const MedicinesPage: React.FC = () => {
   };
 
   const handleDelete = async (med: any) => {
-    if (
-      !confirm(
-        `Are you sure you want to archive "${med.brandName}" (${med.skuCode})? This safe deletion will archive it from POS sales while preserving historical audit and financial records.`
-      )
-    ) {
-      return;
-    }
+    const confirmed = await confirmModal({
+      title: 'Archive Medicine',
+      message: `Are you sure you want to archive "${med.brandName}" (${med.skuCode})?\nThis safe deletion will archive it from POS sales while preserving historical audit and financial records.`,
+      confirmText: 'Archive Medicine',
+      cancelText: 'Cancel',
+      type: 'danger'
+    });
+    if (!confirmed) return;
 
     try {
       const res: any = await apiClient.delete(`/medicines/${med.id}`);
@@ -226,6 +228,7 @@ export const MedicinesPage: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Print Catalog

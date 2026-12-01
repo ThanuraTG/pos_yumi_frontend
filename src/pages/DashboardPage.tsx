@@ -26,12 +26,16 @@ import { apiClient } from '../services/api.client';
 import { OFFLINE_SYNC_EVENT, useOfflineSync } from '../services/offline/offlineSync.service';
 import { formatLKR } from '../utils/currency';
 import { formatDate, formatDateTime } from '../utils/date';
+import { useSettingsStore } from '../stores/useSettingsStore';
+import { ENV } from '../config/env';
 
 type PeriodType = 'today' | 'week' | 'month' | 'year' | 'all';
 type AlertTabType = 'low-stock' | 'expired' | 'near-expiry';
 type ActivityTabType = 'sales' | 'purchases' | 'cashflow';
 
 export const DashboardPage: React.FC = () => {
+  const { settings } = useSettingsStore();
+  const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'Pharmacy';
   const [period, setPeriod] = useState<PeriodType>('today');
   const [alertTab, setAlertTab] = useState<AlertTabType>('low-stock');
   const [activityTab, setActivityTab] = useState<ActivityTabType>('sales');
@@ -89,7 +93,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                Yumi Pharmacy Dashboard
+                {pharmacyName} Dashboard
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Live retail operations, inventory intelligence, cash flow &amp; compliance alerts
@@ -523,7 +527,7 @@ export const DashboardPage: React.FC = () => {
 
                     {/* X-axis Label */}
                     <span className="text-[10px] text-slate-400 font-mono mt-2 truncate w-full text-center">
-                      {d.label.split(',')[0]}
+                      {typeof d?.label === 'string' ? d.label.split(',')[0] : (d?.label ?? '')}
                     </span>
                   </div>
                 );

@@ -36,8 +36,9 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
 import { formatLKR } from '../utils/currency';
-import { formatDateTime, formatDate, calculateAge } from '../utils/date';
+import { formatDateTime, formatDate, formatLocalDate, calculateAge } from '../utils/date';
 import { toast } from '../stores/useToastStore';
+import { useAuthStore } from '../stores/useAuthStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
 import { Button } from '../components/common/Button';
@@ -94,7 +95,11 @@ export const CustomersPage: React.FC = () => {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // QR Code Management State
-  const [qrEnabled, setQrEnabled] = useState(true);
+  const { settings, updateSettings } = useSettingsStore();
+  const { user } = useAuthStore();
+  const canManageSettings = Boolean(user?.roles?.includes('SUPER_ADMIN') || user?.permissions?.includes('settings.manage'));
+  const qrEnabled = settings.QR_SELF_REGISTRATION_ENABLED !== 'false';
+  const [isUpdatingQrSetting, setIsUpdatingQrSetting] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [qrCanvasInstance, setQrCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [isPrintPosterOpen, setIsPrintPosterOpen] = useState(false);
@@ -227,16 +232,20 @@ export const CustomersPage: React.FC = () => {
     }
     setIsSendingReminder(true);
     try {
-      await apiClient.post('/notifications/whatsapp/send', {
+      const res: any = await apiClient.post('/notifications/whatsapp/send', {
         customerId: reminderCustomer.id,
         medicineName: reminderMedicine,
         dosageInstruction: reminderDosage,
         scheduledTime: reminderTime
       });
-      setReminderCustomer(null);
-      setReminderMedicine('');
-      setReminderDosage('1 Tablet after breakfast daily');
-      toast.success(`WhatsApp refill reminder sent to ${reminderCustomer.phone}`);
+      if (res?.success === false || res?.status === 'FAILED') {
+        toast.error(res?.errorMessage || res?.message || 'WhatsApp gateway failed to deliver reminder');
+      } else {
+        setReminderCustomer(null);
+        setReminderMedicine('');
+        setReminderDosage('1 Tablet after breakfast daily');
+        toast.success(`WhatsApp refill reminder sent to ${reminderCustomer.phone}`);
+      }
       refetchLogs();
     } catch (err: any) {
       toast.error(err.message || 'Failed to dispatch WhatsApp reminder');
@@ -311,21 +320,21 @@ export const CustomersPage: React.FC = () => {
       Number(c.outstandingBalance || 0).toFixed(2)
     ]);
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((r: any) => r.join(','))].join('\n');
+    const csvContent = [headers.join(','), ...rows.map((r: any) => r.join(','))].join('\n');
 
     const pharmacyPrefix = (useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || ENV.APP_NAME)
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '-')
       .replace(/-+/g, '-');
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `${pharmacyPrefix}-customers-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `${pharmacyPrefix}-customers-${formatLocalDate(new Date())}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success('Customer roster exported to CSV successfully!');
   };
 
@@ -669,11 +678,28 @@ export const CustomersPage: React.FC = () => {
                   <p className="text-xs text-slate-400">Manage self-registration availability and live tracking</p>
                 </div>
                 <button
-                  onClick={() => {
-                    setQrEnabled(!qrEnabled);
-                    toast.success(`QR Customer Self-Registration ${!qrEnabled ? 'Enabled' : 'Disabled'}`);
+                  disabled={!canManageSettings || isUpdatingQrSetting}
+                  onClick={async () => {
+                    if (!canManageSettings) {
+                      toast.error('Only administrators with settings.manage can toggle public QR registration.');
+                      return;
+                    }
+                    const nextVal = !qrEnabled;
+                    setIsUpdatingQrSetting(true);
+                    try {
+                      await apiClient.patch('/settings', {
+                        settings: { QR_SELF_REGISTRATION_ENABLED: String(nextVal) }
+                      });
+                      updateSettings({ QR_SELF_REGISTRATION_ENABLED: String(nextVal) });
+                      toast.success(`QR Customer Self-Registration ${nextVal ? 'Enabled' : 'Disabled'}`);
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Failed to update QR setting');
+                    } finally {
+                      setIsUpdatingQrSetting(false);
+                    }
                   }}
-                  className="flex items-center gap-1.5 text-xs font-bold"
+                  className="flex items-center gap-1.5 text-xs font-bold disabled:opacity-60"
+                  title={canManageSettings ? 'Toggle public QR self-registration' : 'Requires settings.manage permission'}
                 >
                   {qrEnabled ? (
                     <span className="text-emerald-600 flex items-center gap-1">
@@ -1434,6 +1460,63 @@ export const CustomersPage: React.FC = () => {
           }}
           onSuccess={() => refetchCustomers()}
         />
+      )}
+
+      {/* Direct WhatsApp Medication Reminder Modal */}
+      {reminderCustomer && (
+        <Modal
+          isOpen={Boolean(reminderCustomer)}
+          onClose={() => setReminderCustomer(null)}
+          title={`Send WhatsApp Refill Reminder • ${reminderCustomer.name}`}
+          maxWidth="md"
+        >
+          <form onSubmit={handleSendReminder} className="space-y-4 text-xs">
+            <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between">
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">{reminderCustomer.name}</p>
+                <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">
+                  {reminderCustomer.whatsappNumber || reminderCustomer.phone}
+                </p>
+              </div>
+              <Badge variant={reminderCustomer.whatsappConsent ? 'success' : 'warning'}>
+                {reminderCustomer.whatsappConsent ? 'WhatsApp Consented' : 'Consent Pending'}
+              </Badge>
+            </div>
+
+            <Input
+              label="Medicine / Refill Item *"
+              required
+              value={reminderMedicine}
+              onChange={(e) => setReminderMedicine(e.target.value)}
+              placeholder="e.g. Metformin 500mg"
+            />
+
+            <Input
+              label="Dosage Instructions *"
+              required
+              value={reminderDosage}
+              onChange={(e) => setReminderDosage(e.target.value)}
+              placeholder="e.g. 1 Tablet after meals twice daily"
+            />
+
+            <Input
+              label="Scheduled Time / Note"
+              value={reminderTime}
+              onChange={(e) => setReminderTime(e.target.value)}
+              placeholder="e.g. 08:00 AM"
+            />
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <Button type="button" variant="secondary" onClick={() => setReminderCustomer(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" isLoading={isSendingReminder} className="gap-1.5">
+                <Send className="w-3.5 h-3.5" />
+                <span>Send WhatsApp Reminder</span>
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

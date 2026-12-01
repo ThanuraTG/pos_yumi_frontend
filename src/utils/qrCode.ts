@@ -1,3 +1,5 @@
+import { toast } from '../stores/useToastStore';
+
 /**
  * Production ISO/IEC 18004 Standard QR Code Generator
  * Pure TypeScript implementation (zero external dependencies)
@@ -912,6 +914,15 @@ export function downloadQrAsSvg(
 /**
  * Open a professional print layout window for the QR code
  */
+function escapeHtml(str: string): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function printQrCode(
   data: string,
   title = 'Scan to Open Link',
@@ -919,10 +930,13 @@ export function printQrCode(
   options: QrRenderOptions = {}
 ): void {
   const svgContent = generateQrSvgString(data, { ...options, margin: 4 });
+  const safeTitle = escapeHtml(title);
+  const safeSubtitle = escapeHtml(subtitle);
+  const safeData = escapeHtml(data);
 
   const printWindow = window.open('', '_blank', 'width=800,height=900');
   if (!printWindow) {
-    alert('Please allow popups to print the QR Code.');
+    toast.warning('Please allow browser popups to print the QR Code.');
     return;
   }
 
@@ -930,7 +944,7 @@ export function printQrCode(
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Print QR Code - ${title}</title>
+        <title>Print QR Code - ${safeTitle}</title>
         <style>
           @page {
             size: A4 portrait;
@@ -1012,14 +1026,14 @@ export function printQrCode(
       <body>
         <div class="card">
           <div class="header">
-            <div class="brand">${subtitle}</div>
-            <h1 class="title">${title}</h1>
+            <div class="brand">${safeSubtitle}</div>
+            <h1 class="title">${safeTitle}</h1>
             <p class="subtitle">Open camera on your iPhone or Android to scan</p>
           </div>
           <div class="qr-wrapper">
             ${svgContent}
           </div>
-          <div class="url-box">${data}</div>
+          <div class="url-box">${safeData}</div>
           <div class="instructions">
             Point your smartphone camera at the QR code above.<br>
             A prompt will appear to automatically open the web page.

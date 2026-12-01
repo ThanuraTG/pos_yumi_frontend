@@ -18,6 +18,7 @@ import {
   UserPlus
 } from 'lucide-react';
 import { SRI_LANKA_DISTRICTS, SRI_LANKA_LOCATIONS } from '../utils/sriLankaLocations';
+import { formatLocalDate } from '../utils/date';
 import { apiClient } from '../services/api.client';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { ENV } from '../config/env';
@@ -94,7 +95,7 @@ export const CustomerSelfRegisterPage: React.FC = () => {
 
   // Today's date string for date picker max
   const todayDateStr = useMemo(() => {
-    return new Date().toISOString().split('T')[0];
+    return formatLocalDate(new Date());
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -189,7 +190,7 @@ export const CustomerSelfRegisterPage: React.FC = () => {
         setRegisteredCustomer(res.data.customer);
       } else {
         setRegisteredCustomer({
-          customerCode: 'CUS-0001',
+          customerCode: res?.customerCode || 'PENDING',
           name,
           phone,
           status: 'ACTIVE',

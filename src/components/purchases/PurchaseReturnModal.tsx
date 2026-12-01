@@ -39,12 +39,20 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({
     queryKey: ['batches-for-return'],
     queryFn: async () => await apiClient.get('/batches?limit=150')
   });
-  const batches = batchesData?.items || [];
+  const batches = Array.isArray(batchesData) ? batchesData : (batchesData?.items || []);
 
-  // Filter batches by selected supplier (if supplier selected, or all if none)
+  // Filter batches by selected supplier (matching batch, medicine, or purchase link; keep batches without supplier tag selectable)
   const filteredBatches = batches.filter((b: any) => {
     if (!supplierId) return true;
-    return b.supplierId?.toString() === supplierId;
+    const directSupplierId = b.supplierId?.toString();
+    const medSupplierId = b.medicine?.supplierId?.toString();
+    const hasPurchaseMatch = Array.isArray(b.purchaseItems)
+      ? b.purchaseItems.some((pi: any) => pi.purchase?.supplierId?.toString() === supplierId)
+      : false;
+    if (directSupplierId) return directSupplierId === supplierId;
+    if (hasPurchaseMatch) return true;
+    if (medSupplierId) return medSupplierId === supplierId;
+    return true;
   });
 
   const [items, setItems] = useState<ReturnItemRow[]>([
@@ -120,9 +128,10 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({
     // Check quantity bounds against batch stock
     for (const item of validItems) {
       const b = batches.find((batch: any) => batch.id?.toString() === item.batchId);
-      if (b && parseFloat(item.quantity) > (b.currentStock || 0)) {
+      const stock = Number(b?.quantityOnHand ?? b?.currentStock ?? 0);
+      if (b && parseFloat(item.quantity) > stock) {
         toast.warning(
-          `Return quantity (${item.quantity}) for batch "${b.batchNumber}" exceeds available stock (${b.currentStock})`
+          `Return quantity (${item.quantity}) for batch "${b.batchNumber}" exceeds available stock (${stock})`
         );
         return;
       }
@@ -236,13 +245,13 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({
                           <option value="">-- Choose Stock Batch --</option>
                           {filteredBatches.map((b: any) => (
                             <option key={b.id} value={b.id}>
-                              {b.medicine?.name} - Batch: {b.batchNumber} (Stock: {b.currentStock})
+                              {b.medicine?.name} - Batch: {b.batchNumber} (Stock: {b.quantityOnHand ?? b.currentStock ?? 0})
                             </option>
                           ))}
                         </select>
                         {selectedBatch && (
                           <div className="mt-1 text-[10px] text-slate-400">
-                            Available Stock: <span className="font-bold text-slate-600 dark:text-slate-300">{selectedBatch.currentStock}</span> units
+                            Available Stock: <span className="font-bold text-slate-600 dark:text-slate-300">{selectedBatch.quantityOnHand ?? selectedBatch.currentStock ?? 0}</span> units
                           </div>
                         )}
                       </td>

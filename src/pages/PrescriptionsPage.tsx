@@ -28,7 +28,7 @@ import {
   UserPlus
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
-import { formatDateTime, formatDate } from '../utils/date';
+import { formatDateTime, formatDate, formatLocalDate } from '../utils/date';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
@@ -47,6 +47,72 @@ interface PrescribedItem {
   quantity: number | '';
   instructions: string;
 }
+
+function escapeHtml(str: unknown): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const AuthorizedScanImg: React.FC<{ src: string; alt: string; className?: string }> = ({
+  src,
+  alt,
+  className
+}) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+
+    if (src.startsWith('data:') || src.startsWith('blob:')) {
+      setResolvedSrc(src);
+      return;
+    }
+
+    const scanMatch = src.match(/\/(?:api\/v1\/)?prescriptions\/scans\/([^/?#]+)$/) ||
+      src.match(/\/uploads\/prescriptions\/([^/?#]+)$/);
+
+    if (scanMatch) {
+      const filename = encodeURIComponent(scanMatch[1]);
+      apiClient
+        .get(`/prescriptions/scans/${filename}`, { responseType: 'blob' })
+        .then((blob: any) => {
+          if (!active) return;
+          if (blob instanceof Blob) {
+            objectUrl = URL.createObjectURL(blob);
+            setResolvedSrc(objectUrl);
+          }
+        })
+        .catch(() => {
+          if (active) setResolvedSrc('');
+        });
+    } else {
+      setResolvedSrc(src);
+    }
+
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return <div className={className} aria-label={alt} />;
+  }
+
+  return <img src={resolvedSrc} alt={alt} className={className} />;
+};
 
 export const PrescriptionsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -74,7 +140,7 @@ export const PrescriptionsPage: React.FC = () => {
   // Doctor & Prescription State
   const [doctorName, setDoctorName] = useState('');
   const [doctorSlmcNo, setDoctorSlmcNo] = useState('');
-  const [prescriptionDate, setPrescriptionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [prescriptionDate, setPrescriptionDate] = useState(formatLocalDate(new Date()));
   const [totalRefills, setTotalRefills] = useState('1');
   const [clinicalNotes, setClinicalNotes] = useState('');
 
@@ -218,12 +284,12 @@ export const PrescriptionsPage: React.FC = () => {
         setScanImageUrl(res.url);
         toast.success('Prescription scan saved successfully');
       } else {
-        setScanImageUrl(dataUrl);
+        setScanImageUrl('');
+        toast.warning('Prescription scan uploaded but no URL returned. Using preview only.');
       }
     } catch (err: any) {
-      // Fallback to direct dataUrl
-      setScanImageUrl(dataUrl);
-      toast.info('Using local scan preview');
+      setScanImageUrl('');
+      toast.warning('Scan upload failed. Local preview displayed, but scan image URL will not be saved.');
     } finally {
       setIsUploadingScan(false);
     }
@@ -278,7 +344,7 @@ export const PrescriptionsPage: React.FC = () => {
     setWalkInGender('MALE');
     setDoctorName('');
     setDoctorSlmcNo('');
-    setPrescriptionDate(new Date().toISOString().slice(0, 10));
+    setPrescriptionDate(formatLocalDate(new Date()));
     setTotalRefills('1');
     setClinicalNotes('');
     setScanImageUrl('');
@@ -359,8 +425,9 @@ export const PrescriptionsPage: React.FC = () => {
         const custName = createdRx.patient?.fullName || createdRx.patient?.customer?.name || walkInName || 'Rx Customer';
         const custPhone = createdRx.patient?.customer?.phone || walkInPhone || null;
         const custCode = createdRx.patient?.customer?.customerCode || null;
+        const hasWa = Boolean(createdRx.patient?.customer?.whatsappConsent || createdRx.patient?.customer?.hasWhatsapp);
 
-        setCustomer(custId, custName, custPhone, custCode, false);
+        setCustomer(custId, custName, custPhone, custCode, hasWa);
         setPrescription(String(createdRx.id));
         toast.info(`Prescription ${createdRx.prescriptionCode} loaded into POS terminal`);
         navigate('/pos');
@@ -377,8 +444,9 @@ export const PrescriptionsPage: React.FC = () => {
     const custName = rx.patient?.fullName || rx.patient?.customer?.name || 'Rx Patient';
     const custPhone = rx.patient?.customer?.phone || null;
     const custCode = rx.patient?.customer?.customerCode || null;
+    const hasWa = Boolean(rx.patient?.customer?.whatsappConsent || rx.patient?.customer?.hasWhatsapp);
 
-    setCustomer(custId, custName, custPhone, custCode, false);
+    setCustomer(custId, custName, custPhone, custCode, hasWa);
     setPrescription(String(rx.id));
     toast.info(`Prescription ${rx.prescriptionCode} active for dispensing at POS`);
     navigate('/pos');
@@ -413,19 +481,24 @@ export const PrescriptionsPage: React.FC = () => {
       return;
     }
 
-    const patientName = rx.patient?.fullName || rx.patient?.customer?.name || 'Walk-in Patient';
-    const customerPhone = rx.patient?.customer?.phone || 'N/A';
-    const customerCode = rx.patient?.customer?.customerCode || 'N/A';
-    const rxDate = formatDate(rx.prescriptionDate);
-    const doctor = rx.doctorName;
-    const slmc = rx.doctorSlmcNo || 'N/A';
-    const pharmacyName = useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || `${ENV.APP_NAME} Pharmacy`;
+    const patientName = escapeHtml(rx.patient?.fullName || rx.patient?.customer?.name || 'Walk-in Patient');
+    const customerPhone = escapeHtml(rx.patient?.customer?.phone || 'N/A');
+    const customerCode = escapeHtml(rx.patient?.customer?.customerCode || 'N/A');
+    const rxDate = escapeHtml(formatDate(rx.prescriptionDate));
+    const doctor = escapeHtml(rx.doctorName);
+    const slmc = escapeHtml(rx.doctorSlmcNo || 'N/A');
+    const rxCode = escapeHtml(rx.prescriptionCode);
+    const rxStatus = escapeHtml(rx.status);
+    const dispensedRefills = escapeHtml(rx.dispensedRefills);
+    const totalRefills = escapeHtml(rx.totalRefills);
+    const clinicalNotes = escapeHtml(rx.clinicalNotes || 'No specific items recorded.');
+    const pharmacyName = escapeHtml(useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || `${ENV.APP_NAME} Pharmacy`);
 
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Prescription Token - ${rx.prescriptionCode}</title>
+          <title>Prescription Token - ${rxCode}</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; padding: 24px; color: #1e293b; }
             .header { text-align: center; border-bottom: 2px dashed #cbd5e1; padding-bottom: 12px; margin-bottom: 16px; }
@@ -451,8 +524,8 @@ export const PrescriptionsPage: React.FC = () => {
 
           <div class="token-box">
             <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600;">Prescription Reference Code</div>
-            <div class="token-num">${rx.prescriptionCode}</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 4px;">Status: <strong>${rx.status}</strong> • Refills: ${rx.dispensedRefills} / ${rx.totalRefills}</div>
+            <div class="token-num">${rxCode}</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px;">Status: <strong>${rxStatus}</strong> • Refills: ${dispensedRefills} / ${totalRefills}</div>
           </div>
 
           <div class="grid">
@@ -471,7 +544,7 @@ export const PrescriptionsPage: React.FC = () => {
           </div>
 
           <div class="section-title">Prescribed Items & Clinical Directions</div>
-          <div class="notes">${rx.clinicalNotes || 'No specific items recorded.'}</div>
+          <div class="notes">${clinicalNotes}</div>
 
           <div style="margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px;">
             <div>
@@ -528,7 +601,7 @@ export const PrescriptionsPage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Prescriptions (Discription Scanner)
+                Prescriptions (Prescription Scanner)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Scan doctor prescriptions via scanner/printer or camera, link registered or walk-in customers, and dispatch to POS
@@ -539,7 +612,7 @@ export const PrescriptionsPage: React.FC = () => {
 
         <Button onClick={handleOpenIntakeModal} className="gap-2 self-start sm:self-auto shadow-lg shadow-emerald-500/20">
           <Plus className="w-4 h-4" />
-          <span>New Prescription / Scan Discription</span>
+          <span>New Prescription / Scan Prescription</span>
         </Button>
       </div>
 
@@ -591,7 +664,7 @@ export const PrescriptionsPage: React.FC = () => {
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
           {[
-            { key: 'ALL', label: 'All Discriptions' },
+            { key: 'ALL', label: 'All Prescriptions' },
             { key: 'PENDING_REVIEW', label: 'Pending Review' },
             { key: 'VERIFIED', label: 'Verified / Ready' },
             { key: 'DISPENSED', label: 'Dispensed' },
@@ -651,7 +724,7 @@ export const PrescriptionsPage: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                     <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    No prescriptions found. Click <strong>"New Prescription / Scan Discription"</strong> to record one.
+                    No prescriptions found. Click <strong>"New Prescription / Scan Prescription"</strong> to record one.
                   </td>
                 </tr>
               ) : (
@@ -677,7 +750,7 @@ export const PrescriptionsPage: React.FC = () => {
                             className="group relative w-12 h-12 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center hover:ring-2 hover:ring-emerald-500 transition-all"
                             title="Click to view scan"
                           >
-                            <img
+                            <AuthorizedScanImg
                               src={getScanImageUrl(rx.imageAttachmentUrl)}
                               alt="Scan"
                               className="w-full h-full object-cover group-hover:scale-110 transition-transform"
@@ -865,14 +938,19 @@ export const PrescriptionsPage: React.FC = () => {
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500"
                     >
                       <option value="">-- Choose Registered Customer --</option>
-                      {filteredCustomers.map((c: any) => {
-                        const patId = c.patients?.[0]?.id || c.id;
-                        return (
-                          <option key={c.id} value={patId}>
-                            {c.name} • {c.phone} {c.customerCode ? `[${c.customerCode}]` : ''}
-                          </option>
-                        );
-                      })}
+                      {filteredCustomers.flatMap((c: any) =>
+                        c.patients && c.patients.length > 0
+                          ? c.patients.map((p: any) => (
+                              <option key={`${c.id}-${p.id}`} value={p.id}>
+                                {p.fullName} (Acct: {c.name}) • {c.phone} {c.customerCode ? `[${c.customerCode}]` : ''}
+                              </option>
+                            ))
+                          : [
+                              <option key={c.id} value={c.id}>
+                                {c.name} • {c.phone} {c.customerCode ? `[${c.customerCode}]` : ''}
+                              </option>
+                            ]
+                      )}
                     </select>
                   </div>
                 </div>
@@ -988,7 +1066,7 @@ export const PrescriptionsPage: React.FC = () => {
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
                 <Camera className="w-4 h-4 text-emerald-600" />
-                2. Scan Discription (Printer / Scanner / Camera)
+                2. Scan Prescription (Printer / Scanner / Camera)
               </span>
 
               {/* Scanner mode selector */}
@@ -1030,7 +1108,7 @@ export const PrescriptionsPage: React.FC = () => {
             {(scanPreviewLocal || scanImageUrl) ? (
               <div className="relative bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-300 dark:border-emerald-800 flex flex-col sm:flex-row items-center gap-4">
                 <div className="relative w-32 h-32 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 flex-shrink-0">
-                  <img
+                  <AuthorizedScanImg
                     src={scanPreviewLocal || getScanImageUrl(scanImageUrl)}
                     alt="Prescription Scan"
                     className="w-full h-full object-contain"
@@ -1054,7 +1132,7 @@ export const PrescriptionsPage: React.FC = () => {
                     {isUploadingScan && <span className="text-slate-400 animate-pulse">Saving to cloud...</span>}
                   </div>
                   <p className="text-slate-500 dark:text-slate-400">
-                    The paper discription has been captured successfully. You can zoom to read handwritten items while entering details below.
+                    The paper prescription has been captured successfully. You can zoom to read handwritten items while entering details below.
                   </p>
                   <div className="flex items-center gap-2 pt-1">
                     <Button
@@ -1218,7 +1296,7 @@ export const PrescriptionsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* SECTION 4: PRESCRIBED MEDICINES SCHEDULE (DISCRIPTION ITEMS) */}
+          {/* SECTION 4: PRESCRIBED MEDICINES SCHEDULE (PRESCRIPTION ITEMS) */}
           <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
@@ -1404,7 +1482,7 @@ export const PrescriptionsPage: React.FC = () => {
         >
           <div className="space-y-4">
             <div className="max-h-[75vh] overflow-auto rounded-xl bg-slate-950 p-2 flex items-center justify-center">
-              <img
+              <AuthorizedScanImg
                 src={previewImageUrl}
                 alt="Prescription Scan Full Preview"
                 className="max-w-full h-auto object-contain rounded-lg"
@@ -1467,7 +1545,7 @@ export const PrescriptionsPage: React.FC = () => {
             {selectedRx.imageAttachmentUrl && (
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/40">
                 <div className="flex items-center justify-between mb-2">
-                  <p className="text-slate-500 font-bold uppercase text-[10px]">Scanned Discription Photo</p>
+                  <p className="text-slate-500 font-bold uppercase text-[10px]">Scanned Prescription Photo</p>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1481,7 +1559,7 @@ export const PrescriptionsPage: React.FC = () => {
                   className="max-h-64 overflow-hidden rounded-lg bg-black/5 flex items-center justify-center cursor-pointer"
                   onClick={() => setPreviewImageUrl(getScanImageUrl(selectedRx.imageAttachmentUrl))}
                 >
-                  <img
+                  <AuthorizedScanImg
                     src={getScanImageUrl(selectedRx.imageAttachmentUrl)}
                     alt="Prescription"
                     className="max-h-64 object-contain mx-auto"

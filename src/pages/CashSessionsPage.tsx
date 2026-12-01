@@ -95,14 +95,16 @@ export const CashSessionsPage: React.FC = () => {
       totalSales += Number(inv.grandTotal || 0);
 
       if (inv.payments && inv.payments.length > 0) {
+        let invCashPaid = 0;
         for (const p of inv.payments) {
           const amt = Number(p.amount || 0);
-          if (p.paymentMethod === 'CASH') cashSales += amt;
+          if (p.paymentMethod === 'CASH') invCashPaid += amt;
           else if (p.paymentMethod === 'CREDIT_CARD' || p.paymentMethod === 'DEBIT_CARD') cardSales += amt;
           else if (p.paymentMethod === 'BANK_TRANSFER' || p.paymentMethod === 'LANKAPAY_QR') bankSales += amt;
-          else cashSales += amt;
         }
-      } else {
+        const change = Number(inv.changeAmount || 0);
+        cashSales += invCashPaid > Number(inv.grandTotal || 0) ? Math.max(0, invCashPaid - change) : invCashPaid;
+      } else if (Number(inv.amountPaid || 0) > 0) {
         cashSales += Number(inv.grandTotal || 0);
       }
     }
@@ -204,9 +206,21 @@ export const CashSessionsPage: React.FC = () => {
       if (!catId && expenseCategories.length > 0) {
         catId = expenseCategories[0].id;
       }
+      if (!catId) {
+        toast.warning('Please select an expense category.');
+        setIsSubmittingExpense(false);
+        return;
+      }
+      const expAmt = parseFloat(expenseAmount);
+      if (isNaN(expAmt) || expAmt <= 0) {
+        toast.warning('Please enter a valid positive expense amount.');
+        setIsSubmittingExpense(false);
+        return;
+      }
+
       await apiClient.post('/expenses', {
         categoryId: catId,
-        amount: parseFloat(expenseAmount),
+        amount: expAmt,
         description: expenseDesc,
         expenseDate: new Date().toISOString(),
         cashSessionId: activeSession?.id
@@ -243,9 +257,14 @@ export const CashSessionsPage: React.FC = () => {
   });
 
   const handleCloseShift = async () => {
+    const counted = parseFloat(countedCashInput);
+    if (isNaN(counted) || counted < 0) {
+      toast.warning('Please enter a valid non-negative counted cash amount.');
+      return;
+    }
     try {
       const result: any = await apiClient.post('/cash-sessions/close', {
-        countedCash: parseFloat(countedCashInput) || 0,
+        countedCash: counted,
         notes: closureNotes
       });
       setActiveSession(null);
@@ -264,7 +283,7 @@ export const CashSessionsPage: React.FC = () => {
   const effectiveCardSales = liveSummary.cardSales;
   const effectiveBankSales = liveSummary.bankSales;
   const effectiveExpectedCash =
-    Number(activeSession?.openingFloat || 5000) +
+    Number(activeSession?.openingFloat || 0) +
     effectiveCashSales -
     Number(activeSession?.totalCashRefunds || 0) -
     Number(activeSession?.totalExpenses || 0);
@@ -311,7 +330,7 @@ export const CashSessionsPage: React.FC = () => {
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">
-              CASH (මුදල්)
+              CASH
             </span>
             <h3 className="text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400">
               {formatLKR(liveSummary.cashSales)}
@@ -329,7 +348,7 @@ export const CashSessionsPage: React.FC = () => {
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-blue-200 dark:border-blue-800/60 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider block mb-1">
-              CARD / CREDIT (කාඩ්පත්)
+              CARD / CREDIT
             </span>
             <h3 className="text-xl font-bold font-mono text-blue-700 dark:text-blue-400">
               {formatLKR(liveSummary.cardSales)}
@@ -347,7 +366,7 @@ export const CashSessionsPage: React.FC = () => {
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-purple-200 dark:border-purple-800/60 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wider block mb-1">
-              BANK / QR (බැංකු)
+              BANK / QR
             </span>
             <h3 className="text-xl font-bold font-mono text-purple-700 dark:text-purple-400">
               {formatLKR(liveSummary.bankSales)}
@@ -500,7 +519,7 @@ export const CashSessionsPage: React.FC = () => {
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Today (අද දින)</span>
+                <span>Today</span>
               </button>
 
               <div className="flex items-center gap-1 px-1">

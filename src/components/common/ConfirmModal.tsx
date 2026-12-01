@@ -21,18 +21,23 @@ export const ConfirmModal: React.FC = () => {
         handleCancel();
       } else if (e.key === 'Enter') {
         // Allow quick Enter to confirm
+        e.preventDefault();
         handleConfirm();
       }
     };
 
+    let prevOverflow: string | null = null;
     if (isOpen) {
+      prevOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       window.addEventListener('keydown', handleKeyDown);
     }
 
     return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
+      if (isOpen) {
+        document.body.style.overflow = prevOverflow || 'unset';
+        window.removeEventListener('keydown', handleKeyDown);
+      }
     };
   }, [isOpen, handleCancel, handleConfirm]);
 

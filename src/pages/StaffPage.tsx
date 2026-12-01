@@ -20,6 +20,7 @@ import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 
 export const StaffPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'STAFF' | 'ROLES' | 'AUDIT_LOGS'>('STAFF');
@@ -98,7 +99,14 @@ export const StaffPage: React.FC = () => {
 
   const handleToggleStatus = async (user: any) => {
     const action = user.isActive ? 'deactivate' : 'activate';
-    if (!confirm(`Are you sure you want to ${action} ${user.fullName}?`)) return;
+    const confirmed = await confirmModal({
+      title: `${action === 'deactivate' ? 'Deactivate' : 'Activate'} Staff User`,
+      message: `Are you sure you want to ${action} ${user.fullName} (${user.username})?\n${action === 'deactivate' ? 'The user will immediately be blocked from logging into the POS.' : 'The user will regain login access to the system.'}`,
+      confirmText: `Yes, ${action === 'deactivate' ? 'Deactivate' : 'Activate'}`,
+      cancelText: 'Cancel',
+      type: user.isActive ? 'danger' : 'info'
+    });
+    if (!confirmed) return;
     try {
       await apiClient.patch(`/users/${user.id}/toggle`, {});
       refetchUsers();
@@ -363,7 +371,7 @@ export const StaffPage: React.FC = () => {
                         {log.entityType} #{log.entityId || '-'}
                       </td>
                       <td className="px-6 py-3.5 font-mono text-[11px] text-slate-400">
-                        {log.ipAddress || '127.0.0.1'}
+                        {log.ipAddress || '-'}
                       </td>
                       <td className="px-6 py-3.5 text-slate-500 font-mono text-[10px]">
                         {log.afterData ? JSON.stringify(log.afterData).slice(0, 45) + '...' : '-'}
@@ -437,7 +445,7 @@ export const StaffPage: React.FC = () => {
                 { name: 'CASHIER', label: 'Cashier (POS & Sales)' },
                 { name: 'PHARMACIST', label: 'Pharmacist (Rx Verification)' },
                 { name: 'INVENTORY_OFFICER', label: 'Inventory (GRN & Batches)' },
-                { name: 'REPORT_VIEWER', label: 'Report Viewer (Read-only)' },
+                { name: 'PHARMACY_MANAGER', label: 'Pharmacy Manager (Operations & Approvals)' },
                 { name: 'SUPER_ADMIN', label: 'Super Admin (Full Access)' }
               ].map((role) => (
                 <label

@@ -16,6 +16,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { Can } from '../components/common/Can';
 import { Input } from '../components/common/Input';
 import { Modal } from '../components/common/Modal';
 import { ThermalReceiptPreview } from '../components/pos/ThermalReceiptPreview';
@@ -24,6 +25,7 @@ import { apiClient } from '../services/api.client';
 import { OFFLINE_SYNC_EVENT, useOfflineSync } from '../services/offline/offlineSync.service';
 import { useCashSessionStore } from '../stores/useCashSessionStore';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 import { formatLKR } from '../utils/currency';
 import { formatDate, formatDateTime } from '../utils/date';
 
@@ -88,14 +90,16 @@ export const InvoicesPage: React.FC = () => {
       totalSales += Number(inv.grandTotal || 0);
 
       if (inv.payments && inv.payments.length > 0) {
+        let invCashPaid = 0;
         for (const p of inv.payments) {
           const amt = Number(p.amount || 0);
-          if (p.paymentMethod === 'CASH') cashSales += amt;
+          if (p.paymentMethod === 'CASH') invCashPaid += amt;
           else if (p.paymentMethod === 'CREDIT_CARD' || p.paymentMethod === 'DEBIT_CARD') creditSales += amt;
           else if (p.paymentMethod === 'BANK_TRANSFER' || p.paymentMethod === 'LANKAPAY_QR') bankSales += amt;
-          else cashSales += amt;
         }
-      } else {
+        const change = Number(inv.changeAmount || 0);
+        cashSales += invCashPaid > Number(inv.grandTotal || 0) ? Math.max(0, invCashPaid - change) : invCashPaid;
+      } else if (Number(inv.amountPaid || 0) > 0) {
         cashSales += Number(inv.grandTotal || 0);
       }
     }
@@ -133,18 +137,47 @@ export const InvoicesPage: React.FC = () => {
     const item = returnInvoice.items.find((it: any) => String(it.id) === String(selectedReturnItemId));
     if (!item) return;
 
+    const alreadyReturnedQty = Array.isArray(returnInvoice.salesReturns)
+      ? returnInvoice.salesReturns
+          .flatMap((sr: any) => sr.returnItems || [])
+          .filter((ri: any) => String(ri.saleItemId) === String(item.id))
+          .reduce((acc: number, ri: any) => acc + Number(ri.returnQuantity ?? 0), 0)
+      : Number(item.returnedQuantity || 0);
+    const remainingReturnable = Math.max(0, Number(item.quantity) - alreadyReturnedQty);
+
     const returnQtyNum = parseFloat(returnQuantity);
-    if (returnQtyNum > Number(item.quantity)) {
-      toast.warning(`Return quantity cannot exceed purchased quantity (${item.quantity})`);
+    if (isNaN(returnQtyNum) || returnQtyNum <= 0) {
+      toast.warning('Please enter a valid positive return quantity');
+      return;
+    }
+    if (returnQtyNum > remainingReturnable) {
+      toast.warning(`Return quantity (${returnQtyNum}) exceeds remaining returnable quantity (${remainingReturnable})`);
       return;
     }
 
-    const refundAmount = returnQtyNum * Number(item.unitPrice);
+    const netInvoiceRatio =
+      Number(returnInvoice.subtotal) > 0
+        ? Number(returnInvoice.grandTotal) / Number(returnInvoice.subtotal)
+        : 1;
+    const effectiveUnitPaid =
+      (Number(item.lineTotal ?? Number(item.quantity) * Number(item.unitPrice)) /
+        Math.max(0.001, Number(item.quantity))) *
+      netInvoiceRatio;
+    const refundAmount = Number((returnQtyNum * effectiveUnitPaid).toFixed(2));
+    const requiresPin = refundAmount > ENV.MANAGER_PIN_REFUND_THRESHOLD;
 
-    // Business Rule (DOC-02 line 162): Manager PIN required for refunds exceeding threshold
-    if (refundAmount > ENV.MANAGER_PIN_REFUND_THRESHOLD && !managerPin) {
-      toast.warning(`Manager Authorization PIN is required for refunds exceeding ${formatLKR(ENV.MANAGER_PIN_REFUND_THRESHOLD)}`);
-      return;
+    // Business Rule: Manager PIN required for refunds exceeding threshold
+    if (requiresPin) {
+      if (!managerPin) {
+        toast.warning(`Manager Authorization PIN is required for refunds exceeding ${formatLKR(ENV.MANAGER_PIN_REFUND_THRESHOLD)}`);
+        return;
+      }
+      try {
+        await apiClient.post('/auth/verify-manager-pin', { pin: managerPin });
+      } catch (pinErr: any) {
+        toast.error(pinErr.message || 'Invalid Manager Authorization PIN');
+        return;
+      }
     }
 
     setIsSubmittingReturn(true);
@@ -153,6 +186,7 @@ export const InvoicesPage: React.FC = () => {
         saleId: String(returnInvoice.id),
         reason: returnReason ? (managerPin ? `${returnReason} (Mgr PIN Verified)` : returnReason) : 'Customer Return',
         refundMethod: refundMethod,
+        managerPin: requiresPin ? managerPin : undefined,
         items: [
           {
             saleItemId: String(item.id),
@@ -176,13 +210,17 @@ export const InvoicesPage: React.FC = () => {
   };
 
   const handleVoidSale = async (invoice: any) => {
-    const reason = prompt(`Enter cancellation reason to VOID invoice ${invoice.invoiceNumber}:`);
-    if (!reason) return;
-
-    if (!confirm(`Are you sure you want to VOID invoice ${invoice.invoiceNumber}? All dispensed stock will be returned to inventory.`)) return;
+    const confirmed = await confirmModal({
+      title: 'Void Sale Invoice',
+      message: `Are you sure you want to VOID invoice ${invoice.invoiceNumber}?\nAll dispensed stock will be restored to inventory and this sale will be cancelled.`,
+      confirmText: 'Yes, Void Sale',
+      cancelText: 'Keep Invoice',
+      type: 'danger'
+    });
+    if (!confirmed) return;
 
     try {
-      await apiClient.post(`/sales/${invoice.id}/void`, { reason });
+      await apiClient.post(`/sales/${invoice.id}/void`, { reason: 'User requested cancellation via invoices console' });
       toast.success(`Invoice ${invoice.invoiceNumber} has been successfully VOIDED and inventory restored.`);
       refetch();
     } catch (err: any) {
@@ -537,20 +575,43 @@ export const InvoicesPage: React.FC = () => {
                         <span>Receipt</span>
                       </Button>
 
-                      {inv.status === 'COMPLETED' && (
-                        <>
+                      {(inv.status === 'COMPLETED' || inv.status === 'PARTIALLY_REFUNDED') && (
+                        <Can do="sales.refund">
                           <Button
                             variant="secondary"
                             size="sm"
                             onClick={() => {
+                              const getReturned = (it: any) =>
+                                Array.isArray(inv.salesReturns)
+                                  ? inv.salesReturns
+                                      .flatMap((sr: any) => sr.returnItems || [])
+                                      .filter((ri: any) => String(ri.saleItemId) === String(it.id))
+                                      .reduce((acc: number, ri: any) => acc + Number(ri.returnQuantity ?? 0), 0)
+                                  : Number(it.returnedQuantity || 0);
+                              const firstReturnable =
+                                inv.items?.find((it: any) => Number(it.quantity) - getReturned(it) > 0) ||
+                                inv.items?.[0];
                               setReturnInvoice(inv);
-                              setSelectedReturnItemId(inv.items?.[0]?.id || '');
+                              setSelectedReturnItemId(firstReturnable?.id ? String(firstReturnable.id) : '');
+                              const rem = firstReturnable
+                                ? Math.max(1, Number(firstReturnable.quantity) - getReturned(firstReturnable))
+                                : 1;
+                              setReturnQuantity(String(Math.min(1, rem)));
+                              setReturnReason('');
+                              setRestockCondition('RESTOCK');
+                              setRefundMethod('CASH');
+                              setManagerPin('');
                             }}
                             className="gap-1.5 text-amber-600 border-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/20"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>Return</span>
                           </Button>
+                        </Can>
+                      )}
+
+                      {inv.status === 'COMPLETED' && (
+                        <Can do="sales.void">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -561,7 +622,7 @@ export const InvoicesPage: React.FC = () => {
                             <Ban className="w-3.5 h-3.5" />
                             <span>Void</span>
                           </Button>
-                        </>
+                        </Can>
                       )}
                     </td>
                   </tr>
@@ -792,7 +853,21 @@ export const InvoicesPage: React.FC = () => {
               <select
                 required
                 value={selectedReturnItemId}
-                onChange={(e) => setSelectedReturnItemId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedReturnItemId(nextId);
+                  const it = returnInvoice.items?.find((x: any) => String(x.id) === String(nextId));
+                  if (it) {
+                    const returned = Array.isArray(returnInvoice.salesReturns)
+                      ? returnInvoice.salesReturns
+                          .flatMap((sr: any) => sr.returnItems || [])
+                          .filter((ri: any) => String(ri.saleItemId) === String(it.id))
+                          .reduce((acc: number, ri: any) => acc + Number(ri.returnQuantity ?? 0), 0)
+                      : Number(it.returnedQuantity || 0);
+                    const rem = Math.max(0, Number(it.quantity) - returned);
+                    setReturnQuantity(String(rem > 0 ? Math.min(1, rem) : 0));
+                  }
+                }}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500"
               >
                 {returnInvoice.items?.map((it: any) => (

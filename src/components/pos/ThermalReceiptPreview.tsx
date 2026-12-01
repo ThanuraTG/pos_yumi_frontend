@@ -1,5 +1,5 @@
 import { FileText, Printer, Receipt, Zap } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ENV } from '../../config/env';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { formatLKR } from '../../utils/currency';
@@ -32,6 +32,19 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
     ((settings.RECEIPT_PRINTER_WIDTH || ENV.DEFAULT_RECEIPT_WIDTH) as '80mm' | '58mm' | 'A4') || '80mm'
   );
   const [drawerKicked, setDrawerKicked] = useState(false);
+
+  useEffect(() => {
+    const preferred = ((settings.RECEIPT_PRINTER_WIDTH || ENV.DEFAULT_RECEIPT_WIDTH) as '80mm' | '58mm' | 'A4') || '80mm';
+    setFormatMode(preferred);
+  }, [settings.RECEIPT_PRINTER_WIDTH]);
+
+  useEffect(() => {
+    if (!isOpen || !invoice?.autoPrint) return;
+    const timer = setTimeout(() => {
+      window.print();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isOpen, invoice?.id, invoice?.autoPrint]);
 
   if (!invoice) return null;
 
@@ -242,9 +255,8 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
 
             {/* Footer Note */}
             <div className="text-center text-[9px] text-slate-500 space-y-0.5">
-              <p>Goods returned within 48h with receipt</p>
-              <p>will be credited. Storage under 25°C.</p>
-              <p className="font-semibold text-slate-800">THANK YOU & WISH YOU SPEEDY RECOVERY!</p>
+              <p className="leading-tight">{receiptFooterNote}</p>
+              <p className="font-semibold text-slate-800 pt-1">THANK YOU & WISH YOU SPEEDY RECOVERY!</p>
             </div>
           </div>
         )}
@@ -386,10 +398,9 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
 
             {/* Signatures & Terms */}
             <div className="pt-8 border-t border-slate-200 flex justify-between items-end text-xs text-slate-500">
-              <div className="space-y-1">
+              <div className="space-y-1 max-w-md">
                 <p className="font-semibold text-slate-700">Notice to Patient:</p>
-                <p>1. Store medicines below 25°C away from direct sunlight.</p>
-                <p>2. Keep out of reach of children. Take medicines as prescribed.</p>
+                <p className="leading-relaxed">{receiptFooterNote}</p>
               </div>
               <div className="text-center space-y-2">
                 <div className="w-40 border-b border-slate-400"></div>

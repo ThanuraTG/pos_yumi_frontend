@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { formatLKR } from '../../utils/currency';
 import { formatDate } from '../../utils/date';
 import { useCartStore } from '../../stores/useCartStore';
+import { toast } from '../../stores/useToastStore';
 import { Layers, Calendar, MapPin, CheckCircle, Flame, Plus } from 'lucide-react';
 
 interface BatchSelectionModalProps {
@@ -18,9 +19,13 @@ export const BatchSelectionModal: React.FC<BatchSelectionModalProps> = ({
   medicine
 }) => {
   const addItem = useCartStore((state) => state.addItem);
-  const [selectedBatchId, setSelectedBatchId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [selectedUnit, setSelectedUnit] = useState<any>(null);
+
+  useEffect(() => {
+    setQuantity(1);
+    setSelectedUnit(null);
+  }, [medicine?.id, isOpen]);
 
   if (!medicine) return null;
 
@@ -30,14 +35,26 @@ export const BatchSelectionModal: React.FC<BatchSelectionModalProps> = ({
     .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
   const fefoBatch = activeBatches[0];
-  const activeSelected = activeBatches.find((b: any) => b.id.toString() === selectedBatchId) || fefoBatch;
 
   const packagingUnits = medicine.units || [];
 
   const handleSelectAndAdd = (batch: any) => {
-    const unitFactor = selectedUnit ? Number(selectedUnit.baseUnitFactor) : 1;
+    const unitFactor = selectedUnit ? Number(selectedUnit.baseUnitFactor || 1) : 1;
     const unitName = selectedUnit ? selectedUnit.unitName : medicine.baseUnit || 'Unit';
     const unitPrice = Number(batch.sellingPrice) * unitFactor;
+    const unitCost = Number(batch.costPrice) * unitFactor;
+    const availableBaseUnits = Number(batch.quantityOnHand || 0);
+    const maxUnits = Math.floor(availableBaseUnits / unitFactor);
+
+    if (maxUnits <= 0) {
+      toast.warning(`Insufficient stock in batch ${batch.batchNumber} for 1 ${unitName}`);
+      return;
+    }
+
+    const safeQty = Math.min(Math.max(1, quantity), maxUnits);
+    if (quantity > maxUnits) {
+      toast.warning(`Adjusted quantity to maximum available (${maxUnits} ${unitName})`);
+    }
 
     addItem({
       medicineId: medicine.id,
@@ -46,15 +63,16 @@ export const BatchSelectionModal: React.FC<BatchSelectionModalProps> = ({
       batchId: batch.id,
       batchNumber: batch.batchNumber,
       expiryDate: batch.expiryDate,
-      quantity: Math.max(1, quantity),
-      availableStock: Number(batch.quantityOnHand),
+      quantity: safeQty,
+      availableStock: availableBaseUnits,
       prescriptionRequired: medicine.prescriptionRequired,
+      unitId: selectedUnit?.id ? String(selectedUnit.id) : undefined,
       unitName,
       baseUnitFactor: unitFactor,
       baseUnitPrice: Number(batch.sellingPrice),
       availableUnits: packagingUnits,
       unitPrice,
-      unitCost: Number(batch.costPrice),
+      unitCost,
       discountPercentage: 0
     });
 

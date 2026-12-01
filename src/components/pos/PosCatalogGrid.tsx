@@ -48,7 +48,12 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
 
   const handleMedicineClick = (med: Medicine) => {
     const validBatches = (med.batches || [])
-      .filter((b: any) => b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0 && new Date(b.expiryDate) > now)
+      .filter(
+        (b: any) =>
+          (b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') &&
+          Number(b.quantityOnHand) > 0 &&
+          new Date(b.expiryDate) > now
+      )
       .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
     if (validBatches.length === 0) {
@@ -56,8 +61,27 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
       return;
     }
 
-    // Earliest FEFO batch is first
-    const fefoBatch = validBatches[0];
+    // Earliest FEFO batch with remaining capacity in cart is preferred
+    const cartItems = useCartStore.getState().items;
+    const candidateBatch =
+      validBatches.find((b: any) => {
+        const usedInCart = cartItems
+          .filter((ci) => ci.batchId === b.id)
+          .reduce((sum, ci) => sum + ci.quantity * (ci.baseUnitFactor || 1), 0);
+        return usedInCart + 1 <= Number(b.quantityOnHand);
+      }) || validBatches[0];
+
+    const fefoBatch = candidateBatch;
+    const usedInBatch = cartItems
+      .filter((ci) => ci.batchId === fefoBatch.id)
+      .reduce((sum, ci) => sum + ci.quantity * (ci.baseUnitFactor || 1), 0);
+    if (usedInBatch + 1 > Number(fefoBatch.quantityOnHand)) {
+      toast.warning(
+        `Maximum available stock reached for ${med.brandName} (${Number(fefoBatch.quantityOnHand)} in batch ${fefoBatch.batchNumber}).`,
+        'Stock Limit Reached'
+      );
+      return;
+    }
 
     addItem({
       medicineId: med.id,
@@ -357,7 +381,12 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
           <div className="flex flex-col gap-2">
             {filteredMedicines.map((med) => {
               const activeBatches = (med.batches || [])
-                .filter((b: any) => b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0 && new Date(b.expiryDate) > now)
+                .filter(
+                  (b: any) =>
+                    (b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') &&
+                    Number(b.quantityOnHand) > 0 &&
+                    new Date(b.expiryDate) > now
+                )
                 .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
               const activeBatch = activeBatches[0];
@@ -461,7 +490,12 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
             {filteredMedicines.map((med) => {
               const activeBatches = (med.batches || [])
-                .filter((b: any) => b.status === 'ACTIVE' && Number(b.quantityOnHand) > 0 && new Date(b.expiryDate) > now)
+                .filter(
+                  (b: any) =>
+                    (b.status === 'ACTIVE' || b.status === 'NEAR_EXPIRY') &&
+                    Number(b.quantityOnHand) > 0 &&
+                    new Date(b.expiryDate) > now
+                )
                 .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
 
               const activeBatch = activeBatches[0];
@@ -472,7 +506,7 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
                   key={med.id}
                   className="group bg-white dark:bg-slate-800/90 rounded-xl p-3 border border-slate-200 dark:border-slate-700/80 shadow-sm hover:shadow-md hover:border-emerald-500 dark:hover:border-emerald-500 transition-all flex flex-col justify-between"
                 >
-                  <div onClick={() => handleMedicineClick(med)} className="cursor-pointer">
+                  <div onClick={() => totalStock > 0 && handleMedicineClick(med)} className={totalStock > 0 ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}>
                     <div className="flex items-start justify-between gap-1 mb-1">
                       <h4 className="font-semibold text-sm text-slate-900 dark:text-white line-clamp-1 group-hover:text-emerald-600 transition-colors">
                         {med.brandName}
@@ -488,7 +522,7 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
 
                   <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700/60">
                     <div className="flex items-center justify-between">
-                      <div onClick={() => handleMedicineClick(med)} className="cursor-pointer">
+                      <div onClick={() => totalStock > 0 && handleMedicineClick(med)} className={totalStock > 0 ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}>
                         <p className="text-xs text-slate-400">
                           Stock: <span className="font-semibold text-slate-700 dark:text-slate-300">{totalStock}</span>
                         </p>
@@ -508,8 +542,9 @@ export const PosCatalogGrid: React.FC<PosCatalogGridProps> = ({
                     <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-dashed border-slate-100 dark:border-slate-700/40">
                       <button
                         type="button"
+                        disabled={totalStock === 0}
                         onClick={() => handleMedicineClick(med)}
-                        className="flex-1 py-1 px-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1"
+                        className="flex-1 py-1 px-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white disabled:opacity-40 disabled:pointer-events-none rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1"
                         title="Add earliest FEFO batch"
                       >
                         <Plus className="w-3 h-3" />

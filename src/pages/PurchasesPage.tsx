@@ -15,7 +15,8 @@ import {
   Calendar,
   Layers,
   ArrowUpRight,
-  ShieldCheck
+  ShieldCheck,
+  Trash2
 } from 'lucide-react';
 import { apiClient } from '../services/api.client';
 import { formatLKR } from '../utils/currency';
@@ -30,6 +31,7 @@ import { Modal } from '../components/common/Modal';
 import { ReceiveGrnModal } from '../components/purchases/ReceiveGrnModal';
 import { CreatePoModal } from '../components/purchases/CreatePoModal';
 import { toast } from '../stores/useToastStore';
+import { confirmModal } from '../stores/useConfirmStore';
 import { PurchasePaymentModal } from '../components/purchases/PurchasePaymentModal';
 import { PurchaseReturnModal } from '../components/purchases/PurchaseReturnModal';
 import { PrintGrnSheetModal } from '../components/purchases/PrintGrnSheetModal';
@@ -42,6 +44,8 @@ export const PurchasesPage: React.FC = () => {
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
+  const [draftToResume, setDraftToResume] = useState<any>(null);
+  const [grnDraftToResume, setGrnDraftToResume] = useState<any>(null);
 
   // Specific selected item modals
   const [selectedPoForGrn, setSelectedPoForGrn] = useState<string | undefined>(undefined);
@@ -80,9 +84,23 @@ export const PurchasesPage: React.FC = () => {
   // 2. Load Purchases (GRNs & POs)
   const { data: purchasesData, isLoading: grnLoading, refetch: refetchPurchases } = useQuery({
     queryKey: ['purchases-history'],
-    queryFn: async () => await apiClient.get('/purchases')
+    queryFn: async () => await apiClient.get('/purchases?limit=500')
   });
   const purchases: any[] = purchasesData?.items || (Array.isArray(purchasesData) ? purchasesData : []);
+
+  // 2b. Load PO Drafts
+  const { data: draftsData, refetch: refetchDrafts } = useQuery({
+    queryKey: ['purchases-drafts'],
+    queryFn: async () => await apiClient.get('/purchases/orders/drafts')
+  });
+  const drafts: any[] = Array.isArray(draftsData) ? draftsData : (draftsData?.items || []);
+
+  // 2c. Load GRN Drafts
+  const { data: grnDraftsData, refetch: refetchGrnDrafts } = useQuery({
+    queryKey: ['purchases-grn-drafts'],
+    queryFn: async () => await apiClient.get('/purchases/grn/drafts')
+  });
+  const grnDrafts: any[] = Array.isArray(grnDraftsData) ? grnDraftsData : (grnDraftsData?.items || []);
 
   // 3. Load Purchase Returns
   const { data: returnsData, isLoading: returnsLoading, refetch: refetchReturns } = useQuery({
@@ -92,9 +110,9 @@ export const PurchasesPage: React.FC = () => {
   const returns: any[] = Array.isArray(returnsData) ? returnsData : (returnsData?.items || []);
 
   // 4. Load Medicines for modals
-  const { data: medicinesData } = useQuery({
+  const { data: medicinesData, refetch: refetchMedicines } = useQuery({
     queryKey: ['medicines-for-grn'],
-    queryFn: async () => await apiClient.get('/medicines?limit=200')
+    queryFn: async () => await apiClient.get('/medicines?limit=1000')
   });
   const medicines: any[] = medicinesData?.items || (Array.isArray(medicinesData) ? medicinesData : []);
 
@@ -162,7 +180,14 @@ export const PurchasesPage: React.FC = () => {
 
   // Handlers for PO Approval & Workflow
   const handleApprovePo = async (poId: string, poNum: string) => {
-    if (!confirm(`Are you sure you want to approve Purchase Order ${poNum}?`)) return;
+    const confirmed = await confirmModal({
+      title: 'Approve Purchase Order',
+      message: `Are you sure you want to approve Purchase Order ${poNum}?\nThis will mark the purchase order as approved and ready for GRN receipt.`,
+      confirmText: 'Approve PO',
+      cancelText: 'Cancel',
+      type: 'warning'
+    });
+    if (!confirmed) return;
     try {
       await apiClient.patch(`/purchases/${poId}/approve`);
       toast.success(`Purchase Order ${poNum} approved!`);
@@ -173,10 +198,16 @@ export const PurchasesPage: React.FC = () => {
   };
 
   const handleCancelPo = async (poId: string, poNum: string) => {
-    const reason = prompt(`Enter cancellation reason for Purchase Order ${poNum}:`);
-    if (reason === null) return;
+    const confirmed = await confirmModal({
+      title: 'Cancel Purchase Order',
+      message: `Are you sure you want to cancel Purchase Order ${poNum}?\nThis action cannot be undone.`,
+      confirmText: 'Yes, Cancel PO',
+      cancelText: 'Keep PO',
+      type: 'danger'
+    });
+    if (!confirmed) return;
     try {
-      await apiClient.patch(`/purchases/${poId}/cancel`);
+      await apiClient.patch(`/purchases/${poId}/cancel`, { reason: 'User requested cancellation' });
       toast.success(`Purchase Order ${poNum} has been cancelled.`);
       refetchPurchases();
     } catch (err: any) {
@@ -233,8 +264,81 @@ export const PurchasesPage: React.FC = () => {
     }
   };
 
+  const handleOpenNewPo = () => {
+    setDraftToResume(null);
+    setIsPoModalOpen(true);
+  };
+
+  const handleResumeDraft = async (draftOrPo: any) => {
+    try {
+      const fullDraft: any = await apiClient.get(`/purchases/orders/drafts/${draftOrPo.id}`);
+      setDraftToResume(fullDraft);
+      setIsPoModalOpen(true);
+    } catch (e) {
+      setDraftToResume(draftOrPo);
+      setIsPoModalOpen(true);
+    }
+  };
+
+  const handleDeleteDraft = async (draftId: string, poNum: string) => {
+    const confirmed = await confirmModal({
+      title: 'Delete PO Draft',
+      message: `Are you sure you want to delete draft "${poNum}"?\nThis cannot be undone.`,
+      confirmText: 'Delete Draft',
+      cancelText: 'Cancel',
+      type: 'danger'
+    });
+    if (!confirmed) return;
+    try {
+      await apiClient.delete(`/purchases/orders/drafts/${draftId}`);
+      toast.success(`Draft ${poNum} deleted successfully`);
+      refetchDrafts();
+      refetchPurchases();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete draft');
+    }
+  };
+
+  const handleOpenNewGrn = (poId?: string) => {
+    setGrnDraftToResume(null);
+    setSelectedPoForGrn(poId);
+    setIsGrnModalOpen(true);
+  };
+
+  const handleResumeGrnDraft = async (draftOrGrn: any) => {
+    try {
+      const fullDraft: any = await apiClient.get(`/purchases/grn/drafts/${draftOrGrn.id}`);
+      setGrnDraftToResume(fullDraft);
+      setIsGrnModalOpen(true);
+    } catch (e) {
+      setGrnDraftToResume(draftOrGrn);
+      setIsGrnModalOpen(true);
+    }
+  };
+
+  const handleDeleteGrnDraft = async (draftId: string, grnNum: string) => {
+    const confirmed = await confirmModal({
+      title: 'Delete GRN Draft',
+      message: `Are you sure you want to delete GRN draft "${grnNum}"?\nThis cannot be undone.`,
+      confirmText: 'Delete GRN Draft',
+      cancelText: 'Cancel',
+      type: 'danger'
+    });
+    if (!confirmed) return;
+    try {
+      await apiClient.delete(`/purchases/grn/drafts/${draftId}`);
+      toast.success(`GRN draft ${grnNum} deleted successfully`);
+      refetchGrnDrafts();
+      refetchPurchases();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete GRN draft');
+    }
+  };
+
   const refreshAll = () => {
     refetchPurchases();
+    refetchDrafts();
+    refetchGrnDrafts();
     refetchSuppliers();
     refetchReturns();
   };
@@ -261,15 +365,12 @@ export const PurchasesPage: React.FC = () => {
             <RotateCcw className="w-4 h-4" />
             <span>Return to Supplier</span>
           </Button>
-          <Button variant="secondary" onClick={() => setIsPoModalOpen(true)} className="gap-1.5 text-xs">
+          <Button variant="secondary" onClick={handleOpenNewPo} className="gap-1.5 text-xs">
             <FileText className="w-4 h-4 text-emerald-600" />
             <span>Create Purchase Order</span>
           </Button>
           <Button
-            onClick={() => {
-              setSelectedPoForGrn(undefined);
-              setIsGrnModalOpen(true);
-            }}
+            onClick={() => handleOpenNewGrn()}
             className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
           >
             <Truck className="w-4 h-4" />
@@ -306,6 +407,52 @@ export const PurchasesPage: React.FC = () => {
           <p className="text-[10px] text-slate-400 mt-0.5">{formatLKR(totalReturnsSum)} returned</p>
         </div>
       </div>
+
+      {/* Incomplete Draft Purchase Orders Alert Banner */}
+      {drafts.length > 0 && (
+        <div className="p-4 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-amber-100 dark:bg-amber-900/60 rounded-xl text-amber-700 dark:text-amber-400 shrink-0">
+              <RotateCcw className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Incomplete Draft Purchase Order{drafts.length > 1 ? 's' : ''} Detected
+                </h4>
+                <span className="px-2 py-0.5 text-[11px] font-mono font-bold bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-100 rounded-full">
+                  {drafts.length} {drafts.length === 1 ? 'Draft' : 'Drafts'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                You have unfinished Purchase Order drafts saved. Continue where you left off or resume your draft now.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setActiveTab('ORDERS');
+                setPoStatusFilter('DRAFT');
+              }}
+              className="text-xs border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+            >
+              View Drafts
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleResumeDraft(drafts[0])}
+              className="gap-1.5 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold shadow-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Resume Latest Draft</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
@@ -381,6 +528,49 @@ export const PurchasesPage: React.FC = () => {
       {/* TAB 1: GRN Content */}
       {activeTab === 'GRN' && (
         <div className="space-y-4">
+          {/* Incomplete Draft GRN Alert Banner */}
+          {grnDrafts.length > 0 && (
+            <div className="p-4 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-amber-100 dark:bg-amber-900/60 rounded-xl text-amber-700 dark:text-amber-400 shrink-0">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Incomplete Goods Received (GRN) Draft{grnDrafts.length > 1 ? 's' : ''} Detected
+                    </h4>
+                    <span className="px-2 py-0.5 text-[11px] font-mono font-bold bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-100 rounded-full">
+                      {grnDrafts.length} {grnDrafts.length === 1 ? 'Draft' : 'Drafts'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    You have unfinished Goods Received invoice entries saved. Continue where you left off or resume your draft now.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setGrnStatusFilter('DRAFT')}
+                  className="text-xs border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                >
+                  View Drafts
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleResumeGrnDraft(grnDrafts[0])}
+                  className="gap-1.5 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold shadow-xs"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Resume Latest GRN Draft</span>
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* GRN Filters */}
           <div className="flex flex-col sm:flex-row gap-3 justify-between items-center bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
             <div className="relative w-full sm:w-80">
@@ -404,7 +594,18 @@ export const PurchasesPage: React.FC = () => {
                 <option value="ALL">All GRN Statuses</option>
                 <option value="RECEIVED">Fully Received</option>
                 <option value="PARTIALLY_RECEIVED">Partially Received</option>
+                <option value="DRAFT">Draft</option>
               </select>
+
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleOpenNewGrn()}
+                className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Receive Goods</span>
+              </Button>
             </div>
           </div>
 
@@ -486,6 +687,8 @@ export const PurchasesPage: React.FC = () => {
                                   ? 'success'
                                   : p.status === 'CANCELLED'
                                   ? 'danger'
+                                  : p.status === 'DRAFT'
+                                  ? 'neutral'
                                   : 'warning'
                               }
                             >
@@ -494,7 +697,29 @@ export const PurchasesPage: React.FC = () => {
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {bal > 0 && (
+                              {/* Workflow: Resume GRN Draft */}
+                              {p.status === 'DRAFT' && (
+                                <>
+                                  <button
+                                    onClick={() => handleResumeGrnDraft(p)}
+                                    className="px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded-lg flex items-center gap-1 border border-amber-200 dark:border-amber-800 transition-colors shadow-xs"
+                                    title="Resume / Continue this GRN Draft"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                                    <span>Resume</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleDeleteGrnDraft(p.id, p.purchaseNumber)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                                    title="Delete GRN Draft"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </>
+                              )}
+
+                              {p.status !== 'DRAFT' && bal > 0 && (
                                 <button
                                   onClick={() => setInvoiceToPay(p)}
                                   className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 rounded-lg transition-colors flex items-center gap-1"
@@ -504,13 +729,15 @@ export const PurchasesPage: React.FC = () => {
                                   <span>Pay</span>
                                 </button>
                               )}
-                              <button
-                                onClick={() => setPrintingPurchase(p)}
-                                className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                title="Print GRN Sheet"
-                              >
-                                <Printer className="w-4 h-4" />
-                              </button>
+                              {p.status !== 'DRAFT' && (
+                                <button
+                                  onClick={() => setPrintingPurchase(p)}
+                                  className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                  title="Print GRN Sheet"
+                                >
+                                  <Printer className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -557,7 +784,7 @@ export const PurchasesPage: React.FC = () => {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setIsPoModalOpen(true)}
+                onClick={handleOpenNewPo}
                 className="gap-1.5 text-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -636,6 +863,29 @@ export const PurchasesPage: React.FC = () => {
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              {/* Workflow: Resume Draft */}
+                              {isDraft && (
+                                <button
+                                  onClick={() => handleResumeDraft(po)}
+                                  className="px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded-lg flex items-center gap-1 border border-amber-200 dark:border-amber-800 transition-colors shadow-xs"
+                                  title="Resume / Continue this Draft Purchase Order"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                                  <span>Resume</span>
+                                </button>
+                              )}
+
+                              {/* Workflow: Delete Draft */}
+                              {isDraft && (
+                                <button
+                                  onClick={() => handleDeleteDraft(po.id, po.purchaseNumber)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                                  title="Delete Draft PO"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+
                               {/* Workflow: Approve PO */}
                               {isDraft && (
                                 <button
@@ -870,22 +1120,48 @@ export const PurchasesPage: React.FC = () => {
         isOpen={isGrnModalOpen}
         onClose={() => {
           setIsGrnModalOpen(false);
+          setGrnDraftToResume(null);
           setSelectedPoForGrn(undefined);
         }}
         suppliers={suppliers}
         medicines={medicines}
         purchaseOrders={purchaseOrders}
         initialPoId={selectedPoForGrn}
-        onSuccess={refreshAll}
+        draftToResume={grnDraftToResume}
+        onDraftSaved={() => {
+          refetchGrnDrafts();
+          refetchPurchases();
+        }}
+        onSuccess={() => {
+          refetchGrnDrafts();
+          refreshAll();
+        }}
+        onMedicineCreated={() => {
+          refetchMedicines();
+        }}
       />
 
       {/* MODAL 2: Create Purchase Order (PO) */}
       <CreatePoModal
         isOpen={isPoModalOpen}
-        onClose={() => setIsPoModalOpen(false)}
+        onClose={() => {
+          setIsPoModalOpen(false);
+          setDraftToResume(null);
+        }}
         suppliers={suppliers}
         medicines={medicines}
-        onSuccess={refreshAll}
+        draftToResume={draftToResume}
+        onDraftSaved={() => {
+          refetchDrafts();
+          refetchPurchases();
+        }}
+        onSuccess={() => {
+          refetchDrafts();
+          refreshAll();
+        }}
+        onMedicineCreated={() => {
+          refetchMedicines();
+        }}
       />
 
       {/* MODAL 3: Purchase Invoice Settlement / Partial Payment */}
