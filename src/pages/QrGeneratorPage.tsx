@@ -39,12 +39,12 @@ export const QrGeneratorPage: React.FC = () => {
   const pharmacyName = settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'Pharmacy';
 
   // Input URL State
-  const defaultUrl = `${window.location.origin}/register`;
+  const defaultUrl = `${window.location.origin}/customer/register`;
   const [url, setUrl] = useState<string>(defaultUrl);
   const [activeUrl, setActiveUrl] = useState<string>(defaultUrl);
 
-  // QR Customization Settings
-  const [ecLevel, setEcLevel] = useState<QrErrorCorrectionLevel>('M');
+  // QR Customization Settings (default to High EC when center badge is enabled)
+  const [ecLevel, setEcLevel] = useState<QrErrorCorrectionLevel>('H');
   const [fgColor, setFgColor] = useState<string>('#0f172a'); // Slate 900
   const [bgColor, setBgColor] = useState<string>('#ffffff');
   const [includeBadge, setIncludeBadge] = useState<boolean>(true);
@@ -64,7 +64,7 @@ export const QrGeneratorPage: React.FC = () => {
     {
       title: 'Customer Self-Registration',
       description: 'Counter QR for patient signups & WhatsApp refill alerts',
-      url: `${window.location.origin}/register`,
+      url: `${window.location.origin}/customer/register`,
       badge: 'Counter Signup'
     },
     {
@@ -80,10 +80,10 @@ export const QrGeneratorPage: React.FC = () => {
       badge: 'WhatsApp'
     },
     {
-      title: 'Patient Online Check-in',
-      description: 'Instant customer registration and prescription check-in',
-      url: `${window.location.origin}/customer/register`,
-      badge: 'Check-in'
+      title: 'Patient Quick Register Alias',
+      description: 'Short customer registration and check-in link',
+      url: `${window.location.origin}/register`,
+      badge: 'Short URL'
     }
   ];
 
@@ -96,6 +96,21 @@ export const QrGeneratorPage: React.FC = () => {
     { label: 'Crimson Red', hex: '#991b1b' },
     { label: 'Teal Pharma', hex: '#0f766e' }
   ];
+
+  // Normalize URL if protocol is omitted
+  const formatTargetUrl = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (
+      !trimmed.startsWith('http://') &&
+      !trimmed.startsWith('https://') &&
+      !trimmed.startsWith('mailto:') &&
+      !trimmed.startsWith('tel:')
+    ) {
+      return `https://${trimmed}`;
+    }
+    return trimmed;
+  };
 
   // Validate URL format
   const validateUrl = (testUrl: string): boolean => {
@@ -114,15 +129,15 @@ export const QrGeneratorPage: React.FC = () => {
   const renderCurrentQr = (targetUrl: string) => {
     if (!targetUrl || targetUrl.trim().length === 0) {
       setQrMeta(null);
+      if (canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      }
       return;
     }
 
     try {
-      // Format URL if protocol is omitted
-      let formattedUrl = targetUrl.trim();
-      if (!formattedUrl.startsWith('http://') && !formattedUrl.startsWith('https://') && !formattedUrl.startsWith('mailto:') && !formattedUrl.startsWith('tel:')) {
-        formattedUrl = `https://${formattedUrl}`;
-      }
+      const formattedUrl = formatTargetUrl(targetUrl);
 
       const meta = generateQrMatrix(formattedUrl, ecLevel);
       setQrMeta({ version: meta.version, modules: meta.size });
@@ -153,8 +168,8 @@ export const QrGeneratorPage: React.FC = () => {
   const handleUrlInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVal = e.target.value;
     setUrl(newVal);
-    if (autoRegenerate && newVal.trim().length > 0) {
-      setActiveUrl(newVal.trim());
+    if (autoRegenerate) {
+      setActiveUrl(newVal.trim() ? formatTargetUrl(newVal) : '');
     }
   };
 
@@ -164,11 +179,8 @@ export const QrGeneratorPage: React.FC = () => {
       toast.error('Please enter a URL first.');
       return;
     }
-    let formatted = url.trim();
-    if (!formatted.startsWith('http://') && !formatted.startsWith('https://') && !formatted.startsWith('mailto:') && !formatted.startsWith('tel:')) {
-      formatted = `https://${formatted}`;
-      setUrl(formatted);
-    }
+    const formatted = formatTargetUrl(url);
+    setUrl(formatted);
     setActiveUrl(formatted);
     renderCurrentQr(formatted);
     toast.success('QR Code successfully generated!');
@@ -176,9 +188,10 @@ export const QrGeneratorPage: React.FC = () => {
 
   // Copy URL to clipboard
   const handleCopyUrl = async () => {
-    if (!activeUrl) return;
+    const target = formatTargetUrl(activeUrl);
+    if (!target) return;
     try {
-      await navigator.clipboard.writeText(activeUrl);
+      await navigator.clipboard.writeText(target);
       setCopied(true);
       toast.success('URL copied to clipboard!');
       setTimeout(() => setCopied(false), 2000);
@@ -189,10 +202,11 @@ export const QrGeneratorPage: React.FC = () => {
 
   // Download PNG
   const handleDownloadPng = () => {
-    if (!activeUrl) return;
-    const cleanName = activeUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(0, 30);
+    const target = formatTargetUrl(activeUrl);
+    if (!target) return;
+    const cleanName = target.replace(/[^a-zA-Z0-9]/g, '-').slice(0, 30);
     const filename = `qr-${cleanName}-${Date.now()}.png`;
-    downloadQrAsPng(activeUrl, filename, {
+    downloadQrAsPng(target, filename, {
       size: 1024, // High resolution 1024x1024 for crisp mobile camera scanning
       margin: 4,
       fgColor,
@@ -205,10 +219,11 @@ export const QrGeneratorPage: React.FC = () => {
 
   // Download SVG
   const handleDownloadSvg = () => {
-    if (!activeUrl) return;
-    const cleanName = activeUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(0, 30);
+    const target = formatTargetUrl(activeUrl);
+    if (!target) return;
+    const cleanName = target.replace(/[^a-zA-Z0-9]/g, '-').slice(0, 30);
     const filename = `qr-${cleanName}-${Date.now()}.svg`;
-    downloadQrAsSvg(activeUrl, filename, {
+    downloadQrAsSvg(target, filename, {
       margin: 4,
       fgColor,
       bgColor,
@@ -219,10 +234,11 @@ export const QrGeneratorPage: React.FC = () => {
 
   // Print QR Code
   const handlePrint = () => {
-    if (!activeUrl) return;
+    const target = formatTargetUrl(activeUrl);
+    if (!target) return;
     const pharmacyName = useSettingsStore.getState().settings.PHARMACY_NAME || ENV.PHARMACY_NAME || 'PharmaSys Retail Pharmacy';
     printQrCode(
-      activeUrl,
+      target,
       'Scan to Open Link',
       pharmacyName,
       {
@@ -477,7 +493,13 @@ export const QrGeneratorPage: React.FC = () => {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setIncludeBadge(!includeBadge)}
+                  onClick={() => {
+                    const next = !includeBadge;
+                    setIncludeBadge(next);
+                    if (next && (ecLevel === 'L' || ecLevel === 'M')) {
+                      setEcLevel('H');
+                    }
+                  }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
                     includeBadge
                       ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'

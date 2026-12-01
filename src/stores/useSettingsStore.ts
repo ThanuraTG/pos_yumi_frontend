@@ -53,10 +53,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       try {
         data = await apiClient.get<Record<string, string>>('/settings/public');
       } catch (err) {
-        try {
-          data = await apiClient.get<Record<string, string>>('/settings');
-        } catch (innerErr) {
-          // Keep cached
+        if (localStorage.getItem('auth_token')) {
+          try {
+            data = await apiClient.get<Record<string, string>>('/settings');
+          } catch (innerErr) {
+            // Keep cached
+          }
         }
       }
 
