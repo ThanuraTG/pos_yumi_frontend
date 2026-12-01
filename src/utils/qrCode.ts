@@ -208,8 +208,9 @@ function getErrorCorrectionPolynomial(errorCorrectionLength: number): QRPolynomi
   return a;
 }
 
-// BCH Format and Version utility
-const BCH_FORMAT_INFO = 0x5412;
+// BCH Format (G15 = x^10 + x^8 + x^5 + x^4 + x^2 + x + 1) and Version (G18) generator polynomials
+const BCH_FORMAT_INFO = 0x537;
+const BCH_FORMAT_MASK = 0x5412;
 const BCH_VERSION_INFO = 0x1f25;
 
 function getBCHTypeInfo(data: number): number {
@@ -217,7 +218,7 @@ function getBCHTypeInfo(data: number): number {
   while (getBCHDigit(d) - getBCHDigit(BCH_FORMAT_INFO) >= 0) {
     d ^= BCH_FORMAT_INFO << (getBCHDigit(d) - getBCHDigit(BCH_FORMAT_INFO));
   }
-  return ((data << 10) | d) ^ 0x5412;
+  return ((data << 10) | d) ^ BCH_FORMAT_MASK;
 }
 
 function getBCHTypeNumber(data: number): number {
@@ -781,24 +782,24 @@ export function renderQrToCanvas(
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, size, size);
 
-  // Draw modules
+  // Draw modules using exact pixel boundaries so dark modules never bleed into light gaps
   ctx.fillStyle = fgColor;
   for (let r = 0; r < moduleCount; r++) {
+    const y1 = Math.round((r + margin) * modulePixelSize);
+    const y2 = Math.round((r + margin + 1) * modulePixelSize);
     for (let c = 0; c < moduleCount; c++) {
       if (matrix[r][c]) {
-        ctx.fillRect(
-          Math.round((c + margin) * modulePixelSize),
-          Math.round((r + margin) * modulePixelSize),
-          Math.ceil(modulePixelSize),
-          Math.ceil(modulePixelSize)
-        );
+        const x1 = Math.round((c + margin) * modulePixelSize);
+        const x2 = Math.round((c + margin + 1) * modulePixelSize);
+        ctx.fillRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
       }
     }
   }
 
-  // Center badge / pill icon if requested
+  // Center badge / pill icon if requested (kept <=14% width to stay safely within ECC capacity)
   if (includeBadge) {
-    const badgeSize = Math.floor(size * 0.2);
+    const badgeSize = Math.floor(size * 0.14);
+    const backingPad = Math.max(2, Math.round(size * 0.008));
     const badgeX = (size - badgeSize) / 2;
     const badgeY = (size - badgeSize) / 2;
     const cornerRadius = badgeSize * 0.25;
@@ -806,12 +807,19 @@ export function renderQrToCanvas(
     // White backing box with shadow
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = Math.max(4, Math.round(size * 0.02));
     ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 2;
+    ctx.shadowOffsetY = 1;
     ctx.fillStyle = bgColor;
 
-    drawRoundedRect(ctx, badgeX - 4, badgeY - 4, badgeSize + 8, badgeSize + 8, cornerRadius + 2);
+    drawRoundedRect(
+      ctx,
+      badgeX - backingPad,
+      badgeY - backingPad,
+      badgeSize + backingPad * 2,
+      badgeSize + backingPad * 2,
+      cornerRadius + 2
+    );
     ctx.fill();
     ctx.restore();
 

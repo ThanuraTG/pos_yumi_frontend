@@ -55,10 +55,13 @@ instance.interceptors.response.use(
         return Promise.reject(error);
       }
 
+      const publicPaths = ['/login', '/register', '/customer/register'];
+      const isPublicRoute = publicPaths.some((p) => window.location.pathname.startsWith(p));
+
       // Do not try to refresh if the request was to login or refresh itself
       if (reqUrl.includes('/auth/login') || reqUrl.includes('/auth/refresh')) {
         useAuthStore.getState().logout();
-        if (window.location.pathname !== '/login') {
+        if (!isPublicRoute) {
           window.location.href = '/login';
         }
         return Promise.reject(error);
@@ -85,6 +88,11 @@ instance.interceptors.response.use(
       const refreshToken =
         useAuthStore.getState().refreshToken || localStorage.getItem('auth_refresh_token');
 
+      if (!refreshToken && isPublicRoute) {
+        isRefreshing = false;
+        return Promise.reject(error);
+      }
+
       try {
         const refreshRes = await axios.post(
           `${ENV.API_BASE_URL}/auth/refresh`,
@@ -110,7 +118,7 @@ instance.interceptors.response.use(
       } catch (refreshErr) {
         processQueue(refreshErr, null);
         useAuthStore.getState().logout();
-        if (window.location.pathname !== '/login') {
+        if (!isPublicRoute) {
           window.location.href = '/login';
         }
         return Promise.reject(refreshErr);
