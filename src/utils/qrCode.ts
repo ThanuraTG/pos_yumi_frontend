@@ -823,22 +823,67 @@ export function renderQrToCanvas(
     ctx.fill();
     ctx.restore();
 
-    // Emerald circle badge
-    ctx.fillStyle = '#059669'; // Emerald-600
-    drawRoundedRect(ctx, badgeX, badgeY, badgeSize, badgeSize, cornerRadius);
+    // Pharmacy Cross & Capsule Brand Logo in center (Left Blue #0038A8 / Right Green #00B127)
+    const s = badgeSize / 100;
+    const traceCross = () => {
+      ctx.beginPath();
+      ctx.moveTo(31, 11);
+      ctx.arcTo(31, 3, 39, 3, 8);
+      ctx.lineTo(61, 3);
+      ctx.arcTo(69, 3, 69, 11, 8);
+      ctx.lineTo(69, 31);
+      ctx.lineTo(89, 31);
+      ctx.arcTo(97, 31, 97, 39, 8);
+      ctx.lineTo(97, 61);
+      ctx.arcTo(97, 69, 89, 69, 8);
+      ctx.lineTo(69, 69);
+      ctx.lineTo(69, 89);
+      ctx.arcTo(69, 97, 61, 97, 8);
+      ctx.lineTo(39, 97);
+      ctx.arcTo(31, 97, 31, 89, 8);
+      ctx.lineTo(31, 69);
+      ctx.lineTo(11, 69);
+      ctx.arcTo(3, 69, 3, 61, 8);
+      ctx.lineTo(3, 39);
+      ctx.arcTo(3, 31, 11, 31, 8);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.translate(badgeX, badgeY);
+    ctx.scale(s, s);
+
+    // Left Half (Royal Blue)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, 48.2, 100);
+    ctx.clip();
+    traceCross();
+    ctx.fillStyle = '#0038A8';
     ctx.fill();
+    ctx.restore();
 
-    // Pharmacy cross / pill emblem in center
+    // Right Half (Vibrant Green)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(51.8, 0, 48.2, 100);
+    ctx.clip();
+    traceCross();
+    ctx.fillStyle = '#00B127';
+    ctx.fill();
+    ctx.restore();
+
+    // White Capsule Outline
+    drawRoundedRect(ctx, 19, 36, 62, 28, 14);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+
+    // Center Vertical White Divider
     ctx.fillStyle = '#ffffff';
-    const barW = Math.round(badgeSize * 0.18);
-    const barL = Math.round(badgeSize * 0.55);
-    const centerX = badgeX + badgeSize / 2;
-    const centerY = badgeY + badgeSize / 2;
+    ctx.fillRect(48.2, 3, 3.6, 94);
 
-    // Vertical bar
-    ctx.fillRect(centerX - barW / 2, centerY - barL / 2, barW, barL);
-    // Horizontal bar
-    ctx.fillRect(centerX - barL / 2, centerY - barW / 2, barL, barW);
+    ctx.restore();
   }
 }
 

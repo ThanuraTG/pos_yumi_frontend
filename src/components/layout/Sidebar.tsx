@@ -22,6 +22,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Can } from '../common/Can';
+import { BrandLogo } from '../common/BrandLogo';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { confirmModal } from '../../stores/useConfirmStore';
 import { toast } from '../../stores/useToastStore';
@@ -211,8 +212,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed }) => {
     >
       {/* Brand Header */}
       <div className="flex items-center gap-3 px-6 h-16 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white font-bold shadow-md shadow-emerald-500/20 shrink-0">
-          <Pill className="w-6 h-6" />
+        <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center p-1 shadow-sm shrink-0">
+          <BrandLogo className="w-full h-full" alt={settings.PHARMACY_NAME || ENV.APP_NAME} />
         </div>
         {!isCollapsed && (
           <div className="min-w-0">

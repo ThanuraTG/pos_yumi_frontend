@@ -506,7 +506,7 @@ export const QrGeneratorPage: React.FC = () => {
                       : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  <span>Include Pharmacy Cross Badge</span>
+                  <span>Include Pharmacy Logo Badge</span>
                   <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${includeBadge ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-400'}`}>
                     {includeBadge && <CheckCircle2 className="w-3 h-3 text-white" />}
                   </span>

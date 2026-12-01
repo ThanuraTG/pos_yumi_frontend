@@ -6,6 +6,7 @@ import { formatLKR } from '../../utils/currency';
 import { formatDate, formatDateTime } from '../../utils/date';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
+import { BrandLogo } from '../common/BrandLogo';
 
 interface ThermalReceiptPreviewProps {
   isOpen: boolean;
@@ -145,6 +146,9 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
                   *** DUPLICATE REPRINT #{invoice.reprintCount} ***
                 </div>
               )}
+              <div className="flex justify-center mb-1">
+                <BrandLogo className="w-8 h-8" alt={pharmacyName} />
+              </div>
               <h4 className="font-extrabold text-sm uppercase leading-tight">{pharmacyName}</h4>
               <p className="text-[10px]">{pharmacyAddress}</p>
               <p className="text-[10px]">Tel: {pharmacyPhone}</p>
@@ -277,15 +281,18 @@ export const ThermalReceiptPreview: React.FC<ThermalReceiptPreviewProps> = ({
 
             {/* A4 Letterhead */}
             <div className="flex justify-between items-start border-b pb-4 border-slate-200">
-              <div>
-                <h2 className="text-2xl font-black text-emerald-800 uppercase tracking-tight">
-                  {pharmacyName}
-                </h2>
-                <p className="text-xs text-slate-600 mt-1">{pharmacyAddress}</p>
-                <p className="text-xs text-slate-600">Hotline: {pharmacyPhone} | Email: {pharmacyEmail}</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  SLMC Reg: <strong>{pharmacySlmc}</strong> | VAT / TIN: <strong>{pharmacyTaxNo}</strong>
-                </p>
+              <div className="flex items-start gap-3">
+                <BrandLogo className="w-12 h-12 shrink-0 mt-0.5" alt={pharmacyName} />
+                <div>
+                  <h2 className="text-2xl font-black text-emerald-800 uppercase tracking-tight">
+                    {pharmacyName}
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1">{pharmacyAddress}</p>
+                  <p className="text-xs text-slate-600">Hotline: {pharmacyPhone} | Email: {pharmacyEmail}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    SLMC Reg: <strong>{pharmacySlmc}</strong> | VAT / TIN: <strong>{pharmacyTaxNo}</strong>
+                  </p>
+                </div>
               </div>
               <div className="text-right">
                 <span className="px-3 py-1 bg-emerald-100 text-emerald-800 font-black text-xs uppercase rounded-full">

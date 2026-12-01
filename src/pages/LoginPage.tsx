@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pill, Lock, User, AlertCircle } from 'lucide-react';
+import { Lock, User, AlertCircle } from 'lucide-react';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { Button } from '../components/common/Button';
 import { apiClient } from '../services/api.client';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -48,8 +49,8 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-md bg-white/95 dark:bg-slate-900/90 backdrop-blur-xl p-8 rounded-3xl shadow-2xl border border-slate-200/50 dark:border-slate-800/80">
         {/* Brand Icon Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex w-16 h-16 rounded-2xl bg-emerald-600 items-center justify-center text-white shadow-xl shadow-emerald-500/30 mb-3">
-            <Pill className="w-8 h-8" />
+          <div className="inline-flex w-16 h-16 rounded-2xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 items-center justify-center p-2 shadow-xl shadow-emerald-500/15 mb-3">
+            <BrandLogo className="w-full h-full" alt={pharmacyName} />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{pharmacyName} Login</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
